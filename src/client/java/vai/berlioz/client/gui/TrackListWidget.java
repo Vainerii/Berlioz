@@ -5,10 +5,14 @@ import dev.lambdaurora.spruceui.render.SpruceGuiGraphics;
 import dev.lambdaurora.spruceui.widget.AbstractSpruceWidget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 
 import java.util.function.IntConsumer;
@@ -39,7 +43,12 @@ final class TrackListWidget extends AbstractSpruceWidget {
     private final boolean withPlay;
     private Playlist playlist;
     private int currentIndex = -1;
-    private int scrollPx = 0;
+    private boolean revealCurrent = false;
+    private final ScrollBar bar = new ScrollBar();
+
+    private static TrackListWidget activeRename = null;
+    private int renamingIndex = -1;
+    private final StringBuilder renameBuffer = new StringBuilder();
 
     IntConsumer onPlay = _ -> { };
 
@@ -52,10 +61,11 @@ final class TrackListWidget extends AbstractSpruceWidget {
 
     void setPlaylist(Playlist playlist) {
         this.playlist = playlist;
-        this.scrollPx = 0;
+        this.bar.reset();
     }
 
     void setCurrentIndex(int index) {
+        if (index != this.currentIndex) this.revealCurrent = this.withPlay && index >= 0;
         this.currentIndex = index;
     }
 
@@ -63,31 +73,50 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return ENTRY_H + ENTRY_GAP;
     }
 
-    private int maxScroll() {
+    private void layoutBar() {
         int n = (this.playlist != null) ? this.playlist.size() : 0;
         int contentH = Math.max(0, n * rowStride() - ENTRY_GAP);  // no trailing gap
-        return Math.max(0, contentH - (this.getHeight() - INSET * 2));
+        this.bar.layout(this.getX() + this.getWidth() - 1 - ScrollBar.WIDTH, this.getY() + 1,
+                this.getHeight() - 2, this.getHeight() - INSET * 2, contentH);
+    }
+
+    private int entryWidth() {
+        return this.getWidth() - INSET * 2 - ScrollBar.RESERVED;
     }
 
     @Override
     protected boolean onMouseScroll(double mx, double my, double sx, double sy) {
-        this.scrollPx = Math.max(0, Math.min(maxScroll(),
-                this.scrollPx - (int) Math.signum(sy) * SCROLL_STEP));
+        layoutBar();
+        this.bar.wheel(sy, SCROLL_STEP);
         return true;
+    }
+
+    @Override
+    protected boolean onMouseDrag(MouseButtonEvent event, double dx, double dy) {
+        layoutBar();
+        return this.bar.drag(event.y());
+    }
+
+    @Override
+    protected boolean onMouseRelease(MouseButtonEvent event) {
+        return this.bar.release();
     }
 
     @Override
     protected boolean onMouseClick(MouseButtonEvent event, boolean dbl) {
         if (this.playlist == null) return false;
+        layoutBar();
+        if (this.bar.click(event.x(), event.y())) return true;
+        if (this.renamingIndex >= 0) commitRename();  // any click ends the rename in progress
         int mx = (int) event.x();
         int my = (int) event.y();
-        int rel = my - (this.getY() + INSET) + this.scrollPx;
+        int rel = my - (this.getY() + INSET) + this.bar.scroll();
         if (rel < 0) return false;
         int index = rel / rowStride();
         int within = rel % rowStride();
         if (index >= this.playlist.size() || within >= ENTRY_H) return false;
         int leftX = this.getX() + INSET;
-        int removeX = this.getX() + this.getWidth() - INSET - BTN;
+        int removeX = leftX + entryWidth() - BTN;
 
         if (mx >= leftX && mx < leftX + BTN) {
             int b = within / (BTN + BTN_VGAP);
@@ -96,10 +125,68 @@ final class TrackListWidget extends AbstractSpruceWidget {
         }
         if (mx >= removeX && mx < removeX + BTN && within < BTN) {
             this.playlist.removeMusic(index);
-            this.scrollPx = Math.min(this.scrollPx, maxScroll());
+            return true;
+        }
+        if (dbl && mx >= leftX + BTN + 3 && mx < removeX) {
+            beginRename(index);
             return true;
         }
         return false;
+    }
+
+    static boolean cancelActiveRename() {
+        TrackListWidget w = activeRename;
+        if (w == null || w.renamingIndex < 0) return false;
+        w.endRename();
+        return true;
+    }
+
+    private void beginRename(int index) {
+        Playlist.Music music = this.playlist.get(index);
+        if (music == null) return;
+        this.renamingIndex = index;
+        this.renameBuffer.setLength(0);
+        this.renameBuffer.append(music.name());
+        activeRename = this;
+        this.setFocused(true);
+    }
+
+    private void commitRename() {
+        int index = this.renamingIndex;
+        Playlist.Music music = this.playlist != null ? this.playlist.get(index) : null;
+        if (music != null) {
+            String typed = this.renameBuffer.toString().strip();
+            this.playlist.setAlias(index, typed);
+        }
+        endRename();
+    }
+
+    private void endRename() {
+        this.renamingIndex = -1;
+        this.renameBuffer.setLength(0);
+        if (activeRename == this) activeRename = null;
+    }
+
+    @Override
+    protected boolean onCharTyped(CharacterEvent event) {
+        if (this.renamingIndex < 0 || !event.isAllowedChatCharacter()) return false;
+        this.renameBuffer.append(event.codepointAsString());
+        return true;
+    }
+
+    @Override
+    protected boolean onKeyPress(KeyEvent event) {
+        if (this.renamingIndex < 0) return false;
+        switch (event.key()) {
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> commitRename();
+            case InputConstants.KEY_ESCAPE -> endRename();
+            case InputConstants.KEY_BACKSPACE -> {
+                int len = this.renameBuffer.length();
+                if (len > 0) this.renameBuffer.setLength(this.renameBuffer.offsetByCodePoints(len, -1));
+            }
+            default -> { return false; }
+        }
+        return true;
     }
 
     private boolean clickLeftColumn(int button, int index) {
@@ -117,7 +204,6 @@ final class TrackListWidget extends AbstractSpruceWidget {
                 default -> { return false; }
             }
         }
-        this.scrollPx = Math.min(this.scrollPx, maxScroll());
         return true;
     }
 
@@ -130,14 +216,22 @@ final class TrackListWidget extends AbstractSpruceWidget {
         g.fill(x, y, x + w, y + h, GuiStyle.LIST_BG);
         drawBorder(g, x, y, w, h, GuiStyle.LIST_BORDER);
 
+        layoutBar();
         int n = (this.playlist != null) ? this.playlist.size() : 0;
+        if (this.renamingIndex >= 0 && (!this.isFocused() || this.renamingIndex >= n)) commitRename();
+        if (this.revealCurrent && this.currentIndex < n) {
+            this.revealCurrent = false;
+            this.bar.reveal(this.currentIndex * rowStride(), this.currentIndex * rowStride() + ENTRY_H);
+        }
+        this.bar.render(g);
         if (n == 0) return;
         Font font = Minecraft.getInstance().font;
         g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
         for (int i = 0; i < n; i++) {
-            int entryY = y + INSET - this.scrollPx + i * rowStride();
+            int entryY = y + INSET - this.bar.scroll() + i * rowStride();
             if (entryY + ENTRY_H <= y || entryY >= y + h) continue;
-            drawEntry(g, font, i, x + INSET, entryY, w - INSET * 2, mx, my);
+            boolean inList = mx >= x && mx < x + w && my >= y && my < y + h;
+            drawEntry(g, font, i, x + INSET, entryY, entryWidth(), inList ? mx : -1, inList ? my : -1);
         }
         g.disableScissor();
     }
@@ -158,12 +252,13 @@ final class TrackListWidget extends AbstractSpruceWidget {
         }
 
         int textX = ex + BTN + 3;
-        Component name = Component.literal(music.name()).withStyle(s -> s.withFont(FONT_DESC));
-        g.pose().pushMatrix();
-        g.pose().translate(textX, ey + 3);
-        g.pose().scale(TEXT_SCALE, TEXT_SCALE);
-        g.text(font, name, 0, 0, current ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT, false);
-        g.pose().popMatrix();
+        int nameW = ex + ew - BTN - 2 - textX;
+        if (index == this.renamingIndex) {
+            drawRenameField(g, font, textX, ey + 2, nameW);
+        } else {
+            TextFit.draw(g, font, music.name(), Style.EMPTY.withFont(FONT_DESC), textX, ey + 3, nameW,
+                    TEXT_SCALE, current ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT, false, mx, my);
+        }
 
         Component dur = Component.literal(GuiStyle.formatDuration(music.duration()))
                 .withStyle(s -> s.withFont(FONT_DESC));
@@ -176,6 +271,25 @@ final class TrackListWidget extends AbstractSpruceWidget {
         int removeX = ex + ew - BTN;
         g.fill(removeX - 1, ey, ex + ew, ey + BTN + 1, bg);
         drawIconButton(g, ICON_REMOVE, removeX, ey, mx, my);
+    }
+
+    private void drawRenameField(SpruceGuiGraphics g, Font font, int x, int y, int w) {
+        int h = (int) Math.ceil(font.lineHeight * TEXT_SCALE) + 2;
+        g.fill(x - 1, y - 1, x + w, y + h, GuiStyle.LIST_BG);
+        drawBorder(g, x - 1, y - 1, w + 1, h + 1, GuiStyle.ACCENT);
+        boolean cursorOn = (System.currentTimeMillis() / 500) % 2 == 0;
+        String text = this.renameBuffer + (cursorOn ? "_" : " ");
+        Style style = Style.EMPTY.withFont(FONT_DESC);
+        int maxW = (int) ((w - 2) / TEXT_SCALE);
+        String shown = font.plainSubstrByWidth(text, maxW, true);
+        while (font.width(Component.literal(shown).withStyle(style)) > maxW && !shown.isEmpty()) {
+            shown = shown.substring(1);
+        }
+        g.pose().pushMatrix();
+        g.pose().translate(x + 1, y + 1);
+        g.pose().scale(TEXT_SCALE, TEXT_SCALE);
+        g.text(font, Component.literal(shown).withStyle(style), 0, 0, GuiStyle.TEXT, false);
+        g.pose().popMatrix();
     }
 
     private static void drawIconButton(SpruceGuiGraphics g, Identifier icon, int bx, int by, int mx, int my) {

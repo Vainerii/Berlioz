@@ -65,9 +65,9 @@ public class ExternalMusicManager {
         // sfx.onSoundEngineReload();
     }
 
-    public void loadAt(String url, float offsetSeconds, MusicChannel.Bus bus, float fadeSeconds,
+    public void loadAt(String url, float offsetSeconds, MusicChannel.Bus bus, float fadeSeconds, String title,
             Consumer<String> onError) {
-        music.loadAt(url, offsetSeconds, bus, fadeSeconds, onError);
+        music.loadAt(url, offsetSeconds, bus, fadeSeconds, title, onError);
     }
 
     public void fadeOutAndStop() {

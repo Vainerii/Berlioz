@@ -46,6 +46,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
     private volatile float playbackStartSecs = 0f;
     private Thread decodeThread;
     private volatile boolean active = false;
+    private volatile boolean paused = false;
     private volatile Runnable onFinished = () -> { };
 
     protected OpenALStreamPlayer(Consumer<String> onError) {
@@ -57,6 +58,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         if (decodeThread != null && decodeThread.isAlive()) return;
 
         active = true;
+        paused = false;
         decodeFinished.set(false);
         decodeError = null;
         pcmQueue.clear();
@@ -144,7 +146,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         int state = AL10.alGetSourcei(alSource, AL10.AL_SOURCE_STATE);
         if (state != AL10.AL_PLAYING) {
             int queued = AL10.alGetSourcei(alSource, AL10.AL_BUFFERS_QUEUED);
-            if (queued > 0) {
+            if (paused) { } else if (queued > 0) {
                 AL10.alSourcePlay(alSource);
             } else if (decodeFinished.get() && pcmQueue.isEmpty()) {
                 LOGGER.info("Playback finished.");
@@ -175,11 +177,13 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
 
     @Override
     public void pause() {
+        paused = true;
         if (alReady) AL10.alSourcePause(alSource);
     }
 
     @Override
     public void unpause() {
+        paused = false;
         if (alReady) AL10.alSourcePlay(alSource);
     }
 

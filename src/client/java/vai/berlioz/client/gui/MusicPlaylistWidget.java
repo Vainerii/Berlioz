@@ -12,11 +12,11 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
 import vai.berlioz.client.music.loader.Playlist;
-import vai.berlioz.client.network.BerliozClientNetwork;
 
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -58,12 +58,6 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     private static final Icon ICON_REPEAT_ONE = sprite("icon/repeat_one");
     private static final Icon ICON_RANDOM = sprite("icon/random");
 
-    private static final Identifier ICON_PLAYLIST_ADD =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/playlist_add");
-    private static final Identifier ICON_PLAYLIST_REMOVE =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/playlist_remove");
-    private static final Identifier ICON_SETTINGS =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/settings");
 
     private static Icon sprite(String path) {
         Identifier id = Identifier.fromNamespaceAndPath("berlioz", path);
@@ -107,8 +101,9 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     public IntConsumer onPlayTrack = _ -> { };
     public DoubleConsumer onSeek = _ -> { };
 
-    public Runnable onOpenAmbient = () -> { };
-    public Runnable onOpenConfig = () -> { };
+    public BerliozMenu.Opener onOpenMenu = (_, _) -> { };
+    public Runnable onSavePlaylist = () -> { };
+    public Runnable onLoadPlaylist = () -> { };
 
     public MusicPlaylistWidget(Position position, int height, int initialRadius, float initialFade) {
         super(position, WIDTH, height);
@@ -118,17 +113,15 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.setBackground(new SimpleColorBackground(GuiStyle.PANEL_BG));
         this.setBorder(new SimpleBorder(1, GuiStyle.PANEL_BORDER));
 
-        int headerH = 16;
-        int gearW = 16;
-        int gearGap = 2;
+        int headerH = BerliozMenu.BUTTON_SIZE;
+        int menuGap = 4;
         this.addChild(new WideButton(
-                Position.of(this, PADDING, PADDING), gearW, headerH,
-                Component.empty(), ICON_SETTINGS, () -> this.onOpenConfig.run()));
-        this.addChild(new WideButton(
-                Position.of(this, PADDING + gearW + gearGap, PADDING),
-                WIDTH - PADDING * 2 - gearW - gearGap, headerH,
-                Component.translatable("berlioz.playlist.ambient"), () -> this.onOpenAmbient.run())
-                .enabled(BerliozClientNetwork.hasAmbientPermission()));
+                Position.of(this, PADDING, PADDING), headerH, headerH,
+                Component.empty(), BerliozMenu.ICON,
+                () -> this.onOpenMenu.open(this.getX() + PADDING, this.getY() + PADDING + headerH)));
+        int titleH = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * TEXT_SCALE);
+        this.addChild(new ScaledLabel(Position.of(this, PADDING + headerH + menuGap, PADDING + (headerH - titleH) / 2),
+                WIDTH - PADDING * 2 - headerH - menuGap, Component.translatable("berlioz.menu.dj")));
 
         int row1StartX = (WIDTH - (BTN_SIZE * 5 + BTN_GAP * 4)) / 2;
         int row1Y = PADDING + headerH + ROW_GAP;
@@ -226,16 +219,8 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
                 Component.literal(str).withStyle(s -> s.withFont(FONT_DESC)).getVisualOrderText());
         this.addChild(this.urlField);
 
-        int clearGap = 2;
-        int addW = WIDTH - PADDING * 2 - ADD_BTN_H - clearGap;
-        this.addChild(new WideButton(
-                Position.of(this, PADDING, addBtnY),
-                addW, ADD_BTN_H,
-                Component.translatable("berlioz.playlist.add"), ICON_PLAYLIST_ADD, this::submitUrl));
-        this.addChild(new WideButton(
-                Position.of(this, PADDING + addW + clearGap, addBtnY),
-                ADD_BTN_H, ADD_BTN_H,
-                Component.empty(), ICON_PLAYLIST_REMOVE, () -> this.onClearPlaylist.run()));
+        EditorRow.add(this, PADDING, addBtnY, WIDTH - PADDING * 2, ADD_BTN_H, this::submitUrl,
+                () -> this.onClearPlaylist.run(), () -> this.onSavePlaylist.run(), () -> this.onLoadPlaylist.run());
     }
 
     private SpruceTextFieldWidget addSpinRow(int x, int y, int labelW, Component label, String initial,
@@ -493,16 +478,10 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             Font font = Minecraft.getInstance().font;
             int textH = (int) Math.ceil(font.lineHeight * TEXT_SCALE);
 
-            Component nameText = (name.isEmpty()
-                    ? Component.translatable("berlioz.player.defaultName")
-                    : Component.literal(name)).withStyle(s -> s.withFont(FONT_DESC));
-            g.enableScissor(x, y, x + w, y + textH + 1);
-            g.pose().pushMatrix();
-            g.pose().translate(x, y);
-            g.pose().scale(TEXT_SCALE, TEXT_SCALE);
-            g.text(font, nameText, 0, 0, GuiStyle.TEXT, false);
-            g.pose().popMatrix();
-            g.disableScissor();
+            String shownName = name.isEmpty()
+                    ? Component.translatable("berlioz.player.defaultName").getString() : name;
+            TextFit.draw(g, font, shownName, Style.EMPTY.withFont(FONT_DESC), x, y, w,
+                    TEXT_SCALE, GuiStyle.TEXT, false, mx, my);
 
             int railY = y + textH + 2;
             g.fill(x, railY, x + w, railY + SEEK_RAIL_H, GuiStyle.PANEL_BORDER);

@@ -22,9 +22,9 @@ public class ChoiceScreen extends SpruceScreen {
     private static final int TEXT_GAP = 6;
 
     public static final class Choice {
-        private final Component label;
-        private final boolean enabled;
-        private final Runnable action;
+        final Component label;
+        final boolean enabled;
+        final Runnable action;
 
         public Choice(Component label, boolean enabled, Runnable action) {
             this.label = label;

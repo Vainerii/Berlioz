@@ -2,23 +2,30 @@ package vai.berlioz.client.gui;
 
 import dev.lambdaurora.spruceui.Position;
 import dev.lambdaurora.spruceui.screen.SpruceScreen;
+import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import vai.berlioz.client.ModMenuIntegration;
 import vai.berlioz.client.music.loader.AmbientZoneData;
 import vai.berlioz.client.network.BerliozClientNetwork;
 
 public class AmbientZoneScreen extends SpruceScreen {
 
-    private static final int NEARBY_RADIUS = 300;
+    private static final int NEARBY_RADIUS = 2000;
+    private static final int TP_REFRESH_TICKS = 10;  // leaves the server time to move the player
     private static final int REFRESH_TICKS = 100;  // re-request zones every ~5 s
 
     private final Screen parent;
     private MusicAmbientWidget widget;
+    private static final int MAX_ZONE_TRACKS = 100;
+
+    private final ZoneEditState state = new ZoneEditState();
     private int tickCounter = 0;
+    private String nameFilter = "";
+    private int refreshAfterTp = -1;
 
     public AmbientZoneScreen(Screen parent) {
         super(Component.translatable("berlioz.ambient.title"));
@@ -28,14 +35,33 @@ public class AmbientZoneScreen extends SpruceScreen {
     @Override
     protected void init() {
         super.init();
-        this.widget = new MusicAmbientWidget(Position.of(0, 0), this.width, this.height);
-        this.widget.onOpenPlaylist =
-                () -> this.minecraft.setScreen(new MusicPlaylistScreen(this.parent));
-        this.widget.onOpenConfig =
-                () -> this.minecraft.setScreen(ModMenuIntegration.createConfigScreen(this));
-        this.widget.onSave = BerliozClientNetwork::saveZone;
+        this.widget = new MusicAmbientWidget(Position.of(0, 0), this.width, this.height, this.state);
+        PlaylistEditor editor = new PlaylistEditor(this, () -> this.state.working, MAX_ZONE_TRACKS,
+                "berlioz.ambient.clear.message", () -> { }, _ -> { });
+        this.widget.onSubmitUrl = editor::submit;
+        this.widget.onClearPlaylist = editor::askClear;
+        this.widget.onSavePlaylist = editor::askSave;
+        this.widget.onLoadPlaylist = editor::askLoad;
+        this.widget.onOpenMenu = (mx, my) -> BerliozMenu.open(this, this.parent, BerliozMenu.Page.AMBIENT, mx, my,
+                this.widget::discardChangesThen);
+        this.widget.onSave = zone -> {
+            if (BerliozClientNetwork.saveZone(zone)) return true;
+            this.minecraft.setScreen(new ChoiceScreen(this, Component.translatable("berlioz.ambient.tooBig.title"),
+                    Component.translatable("berlioz.ambient.tooBig.message"),
+                    java.util.List.of(new ChoiceScreen.Choice(Component.translatable("berlioz.dialog.ok"),
+                            () -> this.minecraft.setScreen(this)))));
+            return false;
+        };
         this.widget.onDelete = BerliozClientNetwork::deleteZone;
-        this.widget.onTp = AmbientZoneScreen::teleportToZone;
+        this.widget.onTp = zone -> {
+            AmbientZoneScreen.teleportToZone(zone);
+            this.refreshAfterTp = TP_REFRESH_TICKS;
+        };
+        this.widget.onSearchChanged = text -> {
+            this.nameFilter = text.strip();
+            requestZones();
+        };
+        this.widget.setSearchText(this.nameFilter);
         this.addRenderableWidget(this.widget);
         requestZones();
     }
@@ -43,15 +69,19 @@ public class AmbientZoneScreen extends SpruceScreen {
     @Override
     public void tick() {
         super.tick();
+        if (this.refreshAfterTp >= 0 && --this.refreshAfterTp < 0) {
+            this.tickCounter = 0;
+            requestZones();
+        }
         if (++this.tickCounter >= REFRESH_TICKS) {
             this.tickCounter = 0;
             requestZones();
         }
     }
 
-    private static void requestZones() {
+    private void requestZones() {
         if (BerliozClientNetwork.hasAmbientPermission()) {
-            BerliozClientNetwork.requestZoneList(NEARBY_RADIUS);
+            BerliozClientNetwork.requestZoneList(NEARBY_RADIUS, this.nameFilter);
         }
     }
 
@@ -65,6 +95,12 @@ public class AmbientZoneScreen extends SpruceScreen {
     }
 
     @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape() && TrackListWidget.cancelActiveRename()) return true;
+        return super.keyPressed(event);
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
     }
@@ -75,6 +111,18 @@ public class AmbientZoneScreen extends SpruceScreen {
 
     @Override
     public void onClose() {
-        this.minecraft.setScreen(this.parent);
+        this.widget.discardChangesThen(() -> this.minecraft.setScreen(this.parent));
+    }
+
+    private void confirm(Component title, Component message, Component confirmLabel, Runnable onConfirm) {
+        ChoiceScreen[] dialog = new ChoiceScreen[1];
+        dialog[0] = new ChoiceScreen(this, title, message, List.of(
+                new ChoiceScreen.Choice(confirmLabel, () -> {
+                    onConfirm.run();
+                    if (this.minecraft.screen == dialog[0]) this.minecraft.setScreen(this);
+                }),
+                new ChoiceScreen.Choice(Component.translatable("berlioz.dialog.cancel"),
+                        () -> this.minecraft.setScreen(this))));
+        this.minecraft.setScreen(dialog[0]);
     }
 }

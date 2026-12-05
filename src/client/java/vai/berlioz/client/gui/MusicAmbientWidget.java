@@ -12,8 +12,9 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
@@ -22,10 +23,12 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import vai.berlioz.client.music.loader.AmbientZoneData;
-import vai.berlioz.client.music.loader.Playlist;
 import vai.berlioz.client.network.BerliozClientNetwork;
 import vai.berlioz.client.worldedit.WorldEditTracker;
 
@@ -38,10 +41,6 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
     private static final int FIELD_H = 16;
     private static final int ROW_GAP = 4;
 
-    private static final Identifier ICON_PLAYLIST_ADD =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/playlist_add");
-    private static final Identifier ICON_SETTINGS =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/settings");
     private static final Identifier ICON_TELEPORT =
             Identifier.fromNamespaceAndPath("berlioz", "icon/teleport");
     private static final Identifier ICON_EDIT =
@@ -49,207 +48,290 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
 
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
-    public Runnable onOpenPlaylist = () -> { };
-    public Runnable onOpenConfig = () -> { };
-    public Consumer<AmbientZoneData> onSave = _ -> { };
+    /** confirmation dialog */
+    public interface Confirmer {
+        void confirm(Component title, Component message, Component confirmLabel, Runnable onConfirm);
+    }
+
+    public BerliozMenu.Opener onOpenMenu = (_, _) -> { };
+    public Runnable onSavePlaylist = () -> { };
+    public Runnable onLoadPlaylist = () -> { };
+    // false when the zone could not be sent
+    public Predicate<AmbientZoneData> onSave = _ -> true;
     public Consumer<UUID> onDelete = _ -> { };
     public Consumer<AmbientZoneData> onTp = _ -> { };
+    public Consumer<String> onSearchChanged = _ -> { };
+    public Consumer<String> onSubmitUrl = _ -> { };
+    public Runnable onClearPlaylist = () -> { };
+    // Editing started or ended: the screen rebuilds this widget from the state
+    public Runnable onRefresh = () -> { };
+    public Confirmer onConfirm = (_, _, _, action) -> action.run();
 
-    private boolean editing = false;
-    private UUID editId = null;
-    private Playlist working = new Playlist();
+    private final ZoneEditState state;
+    private final int labelH;
+    private final SpruceTextFieldWidget searchField;
+    private SpruceTextFieldWidget urlField;
+    private WideButton saveButton;
 
-    private final List<AbstractSpruceWidget> editorWidgets = new ArrayList<>();
-    private final SpruceTextFieldWidget nameField;
-    private final SpruceTextFieldWidget[] pos1 = new SpruceTextFieldWidget[3];
-    private final SpruceTextFieldWidget[] pos2 = new SpruceTextFieldWidget[3];
-    private final SpruceTextFieldWidget urlField;
-    private final TrackListWidget trackView;
-    private final ScaledLabel hint;
-
-    public MusicAmbientWidget(Position position, int width, int height) {
+    public MusicAmbientWidget(Position position, int width, int height, ZoneEditState state) {
         super(position, width, height);
+        this.state = state;
+        this.labelH = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE);
 
-        int leftX = 0;
-        int rightX = width - GuiStyle.PANEL_WIDTH;
-        int centerX = (width - CENTER_W) / 2;
         int innerSide = GuiStyle.PANEL_WIDTH - GuiStyle.PADDING * 2;
-        int innerCenter = CENTER_W - GuiStyle.PADDING * 2;
-
-        int labelH = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE);
-        int cornerH = labelH + 2 + FIELD_H + ROW_GAP + FIELD_H + ROW_GAP * 2;
-        int editorH = FIELD_H + ROW_GAP * 2 + cornerH * 2 + BTN_H + ROW_GAP * 2 + BTN_H;
-        int centerH = editorH + GuiStyle.PADDING * 2;
-        int centerTop = TITLE_H + GAP;
-
         this.addChild(new ScaledLabel(Position.of(this, 0, 6), width, true,
                 Component.translatable("berlioz.ambient.title")));
 
-        this.addChild(new Panel(Position.of(this, leftX, 0), GuiStyle.PANEL_WIDTH, height));
-        int listH = height - GuiStyle.PADDING * 2 - BTN_H - ROW_GAP;
-        this.addChild(new ZoneListView(
-                Position.of(this, leftX + GuiStyle.PADDING, GuiStyle.PADDING), innerSide, listH));
+        // Left = search + zone list + new zone
+        this.addChild(new Panel(Position.of(this, 0, 0), GuiStyle.PANEL_WIDTH, height));
+        this.searchField = field(GuiStyle.PADDING, GuiStyle.PADDING, innerSide, GuiStyle.URL_FIELD_H,
+                Component.translatable("berlioz.ambient.search"));
+        this.searchField.setChangedListener(text -> this.onSearchChanged.accept(text));
+        int listTop = GuiStyle.PADDING + GuiStyle.URL_FIELD_H + ROW_GAP;
+        int listH = height - GuiStyle.PADDING - BTN_H - ROW_GAP - listTop;
+        this.addChild(new ZoneListView(Position.of(this, GuiStyle.PADDING, listTop), innerSide, listH));
         this.addChild(new WideButton(
-                Position.of(this, leftX + GuiStyle.PADDING, height - GuiStyle.PADDING - BTN_H), innerSide, BTN_H,
-                Component.translatable("berlioz.ambient.add"), this::beginCreate));
+                Position.of(this, GuiStyle.PADDING, height - GuiStyle.PADDING - BTN_H), innerSide, BTN_H,
+                Component.translatable("berlioz.ambient.add"), this::requestNew));
 
+        buildRightPanel(width - GuiStyle.PANEL_WIDTH, height, innerSide);
+        if (state.editing) {
+            buildEditor((width - CENTER_W) / 2);
+        } else {
+            buildWelcome((width - CENTER_W) / 2);
+        }
+    }
+
+    public void setSearchText(String text) {
+        this.searchField.setText(text);
+    }
+
+    // Right = config + DJ playlist shortcuts, then the edited zone's playlist or a hint
+    private void buildRightPanel(int rightX, int height, int innerSide) {
         this.addChild(new Panel(Position.of(this, rightX, 0), GuiStyle.PANEL_WIDTH, height));
-        int gearW = BACK_H;
-        int gearGap = 2;
-        this.addChild(new WideButton(Position.of(this, rightX + GuiStyle.PADDING, GuiStyle.PADDING), gearW, BACK_H,
-                Component.empty(), ICON_SETTINGS, () -> this.onOpenConfig.run()));
-        this.addChild(new WideButton(
-                Position.of(this, rightX + GuiStyle.PADDING + gearW + gearGap, GuiStyle.PADDING),
-                innerSide - gearW - gearGap, BACK_H,
-                Component.translatable("berlioz.playlist.title"), () -> this.onOpenPlaylist.run())
-                .enabled(BerliozClientNetwork.hasPlaylistPermission()));
-        int trackTop = GuiStyle.PADDING + BACK_H + ROW_GAP;
+        int menuGap = 4;
+        this.addChild(new WideButton(Position.of(this, rightX + GuiStyle.PADDING, GuiStyle.PADDING), BACK_H, BACK_H,
+                Component.empty(), BerliozMenu.ICON,
+                () -> this.onOpenMenu.open(this.getX() + rightX + GuiStyle.PADDING, this.getY() + GuiStyle.PADDING + BACK_H)));
+        this.addChild(new ScaledLabel(Position.of(this, rightX + GuiStyle.PADDING + BACK_H + menuGap,
+                GuiStyle.PADDING + (BACK_H - this.labelH) / 2), innerSide - BACK_H - menuGap, false,
+                Component.translatable("berlioz.ambient.zonePlaylist")));
+        int top = GuiStyle.PADDING + BACK_H + ROW_GAP;
+
+        if (!this.state.editing) {
+            this.addChild(new WrappedText(Position.of(this, rightX + GuiStyle.PADDING, top + ROW_GAP), innerSide,
+                    Component.translatable("berlioz.ambient.pickZone"), GuiStyle.TEXT_DIM));
+            return;
+        }
         int addBtnY = height - GuiStyle.PADDING - GuiStyle.ADD_BUTTON_H;
         int urlY = addBtnY - 2 - GuiStyle.URL_FIELD_H;
-        int trackH = urlY - ROW_GAP - trackTop;
-        this.trackView = new TrackListWidget(
-                Position.of(this, rightX + GuiStyle.PADDING, trackTop), innerSide, trackH, false);
-        addEditor(this.trackView);
+        TrackListWidget trackView = new TrackListWidget(
+                Position.of(this, rightX + GuiStyle.PADDING, top), innerSide, urlY - ROW_GAP - top, false);
+        trackView.setPlaylist(this.state.working);
+        this.addChild(trackView);
         this.urlField = field(rightX + GuiStyle.PADDING, urlY, innerSide, GuiStyle.URL_FIELD_H,
                 Component.translatable("berlioz.ambient.url"));
-        addEditor(new WideButton(Position.of(this, rightX + GuiStyle.PADDING, addBtnY),
-                innerSide, GuiStyle.ADD_BUTTON_H,
-                Component.translatable("berlioz.playlist.add"), ICON_PLAYLIST_ADD,
-                this::addTrackFromField));
+        EditorRow.add(this, rightX + GuiStyle.PADDING, addBtnY, innerSide, GuiStyle.ADD_BUTTON_H,
+                this::addTrackFromField, () -> this.onClearPlaylist.run(),
+                () -> this.onSavePlaylist.run(), () -> this.onLoadPlaylist.run());
+    }
 
-        this.addChild(new Panel(Position.of(this, centerX, centerTop), CENTER_W, centerH));
+    // Center when nothing selected = what zones are and how to make one
+    private void buildWelcome(int centerX) {
+        int inner = CENTER_W - GuiStyle.PADDING * 2;
         int cx = centerX + GuiStyle.PADDING;
-        int y = centerTop + GuiStyle.PADDING;
-        this.nameField = field(cx, y, innerCenter, Component.translatable("berlioz.ambient.name"));
+        int top = TITLE_H + GAP;
+        List<WrappedText> texts = List.of(
+                new WrappedText(Position.of(this, cx, 0), inner,
+                        Component.translatable("berlioz.ambient.welcome.intro"), GuiStyle.TEXT),
+                new WrappedText(Position.of(this, cx, 0), inner,
+                        Component.translatable("berlioz.ambient.welcome.step1"), GuiStyle.TEXT_DIM),
+                new WrappedText(Position.of(this, cx, 0), inner,
+                        Component.translatable("berlioz.ambient.welcome.step2"), GuiStyle.TEXT_DIM),
+                new WrappedText(Position.of(this, cx, 0), inner,
+                        Component.translatable("berlioz.ambient.welcome.step3"), GuiStyle.TEXT_DIM));
+        int textH = 0;
+        for (WrappedText t : texts) textH += t.getHeight() + ROW_GAP;
+        int panelH = GuiStyle.PADDING + textH + ROW_GAP + BTN_H + GuiStyle.PADDING;
+        this.addChild(new Panel(Position.of(this, centerX, top), CENTER_W, panelH));
+
+        int y = top + GuiStyle.PADDING;
+        for (WrappedText t : texts) {
+            this.addChild(new WrappedText(Position.of(this, cx, y), inner, t.text, t.color));
+            y += t.getHeight() + ROW_GAP;
+        }
+        y += ROW_GAP;
+        int btnW = inner * 2 / 3;
+        int btnX = cx + (inner - btnW) / 2;
+        this.addChild(new WideButton(Position.of(this, btnX, y), btnW, BTN_H,
+                Component.translatable("berlioz.ambient.add"), this::requestNew));
+    }
+
+    // Center while editing = header, name, two corners, then the actions
+    private void buildEditor(int centerX) {
+        int inner = CENTER_W - GuiStyle.PADDING * 2;
+        int cx = centerX + GuiStyle.PADDING;
+        int top = TITLE_H + GAP;
+        int cornerH = this.labelH + 2 + FIELD_H + ROW_GAP + FIELD_H + ROW_GAP * 2;
+        int panelH = GuiStyle.PADDING + this.labelH + ROW_GAP * 2 + FIELD_H + ROW_GAP * 2 + cornerH * 2
+                + BTN_H + ROW_GAP * 2 + BTN_H + GuiStyle.PADDING;
+        this.addChild(new Panel(Position.of(this, centerX, top), CENTER_W, panelH));
+
+        int y = top + GuiStyle.PADDING;
+        this.addChild(new LiveLabel(Position.of(this, cx, y), inner, this::headerText, () -> GuiStyle.TEXT_ACCENT)
+                .fitted());
+        y += this.labelH + ROW_GAP * 2;
+
+        SpruceTextFieldWidget nameField = field(cx, y, inner, FIELD_H, Component.translatable("berlioz.ambient.name"));
+        nameField.setText(this.state.name);
+        nameField.setChangedListener(s -> {
+            this.state.name = s;
+            updateSaveButton();
+        });
         y += FIELD_H + ROW_GAP * 2;
-        y = buildCorner(cx, y, innerCenter, Component.translatable("berlioz.ambient.pos1"), pos1);
-        y = buildCorner(cx, y, innerCenter, Component.translatable("berlioz.ambient.pos2"), pos2);
-        int weW = innerCenter / 2;
-        addEditor(new WideButton(Position.of(this, cx + (innerCenter - weW) / 2, y), weW, BTN_H,
-                Component.translatable("berlioz.ambient.fillWe"), this::fillFromWorldEdit));
+
+        SpruceTextFieldWidget[] pos1 = new SpruceTextFieldWidget[3];
+        SpruceTextFieldWidget[] pos2 = new SpruceTextFieldWidget[3];
+        y = buildCorner(cx, y, inner, Component.translatable("berlioz.ambient.pos1"), pos1, this.state.pos1);
+        y = buildCorner(cx, y, inner, Component.translatable("berlioz.ambient.pos2"), pos2, this.state.pos2);
+
+
+        int weW = inner / 2;
+        this.addChild(new WideButton(Position.of(this, cx + (inner - weW) / 2, y), weW, BTN_H,
+                Component.translatable("berlioz.ambient.fillWe"), () -> fillFromWorldEdit(pos1, pos2)));
         y += BTN_H + ROW_GAP * 2;
-        int actW = (innerCenter - 2 * GAP) / 3;
-        addEditor(new WideButton(Position.of(this, cx, y), actW, BTN_H,
-                Component.translatable("berlioz.ambient.delete"), this::doDelete));
-        addEditor(new WideButton(Position.of(this, cx + actW + GAP, y), actW, BTN_H,
-                Component.translatable("berlioz.ambient.cancel"), this::endEdit));
-        addEditor(new WideButton(Position.of(this, cx + (actW + GAP) * 2, y), actW, BTN_H,
-                Component.translatable("berlioz.ambient.save"), this::doSave));
-        this.hint = new ScaledLabel(Position.of(this, centerX, centerTop + centerH / 2 - labelH / 2),
-                CENTER_W, true, Component.translatable("berlioz.ambient.hint"));
-        this.addChild(this.hint);
 
-        this.trackView.setPlaylist(this.working);
-        applyEditing();
+        int actW = (inner - 2 * GAP) / 3;
+        this.addChild(new WideButton(Position.of(this, cx, y), actW, BTN_H,
+                Component.translatable("berlioz.ambient.delete"), this::requestDelete)
+                .enabled(this.state.editId != null));
+        this.addChild(new WideButton(Position.of(this, cx + actW + GAP, y), actW, BTN_H,
+                Component.translatable("berlioz.ambient.cancel"), this::requestCancel));
+        this.saveButton = new WideButton(Position.of(this, cx + (actW + GAP) * 2, y), actW, BTN_H,
+                Component.translatable("berlioz.ambient.save"), this::requestSave);
+        this.addChild(this.saveButton);
+        updateSaveButton();
     }
 
-    private void beginCreate() {
-        this.editing = true;
-        this.editId = null;
-        this.working = new Playlist();
-        this.trackView.setPlaylist(this.working);
-        this.nameField.setText("");
-        LocalPlayer p = Minecraft.getInstance().player;
-        int px = p != null ? p.getBlockX() : 0;
-        int py = p != null ? p.getBlockY() : 0;
-        int pz = p != null ? p.getBlockZ() : 0;
-        setCorner(pos1, px, py, pz);
-        setCorner(pos2, px, py, pz);
-        applyEditing();
-    }
+    private int buildCorner(int x, int startY, int colW, Component label,
+                            SpruceTextFieldWidget[] fields, String[] values) {
+        int y = startY;
+        this.addChild(new ScaledLabel(Position.of(this, x, y), colW, false, label));
+        y += this.labelH + 2;
 
-    private void beginEdit(AmbientZoneData zone) {
-        this.editing = true;
-        this.editId = zone.id();
-        this.working = new Playlist();
-        for (String url : zone.urls()) {
-            this.working.addMusic(url);
+        int fw = (colW - 2 * 2) / 3;
+        for (int i = 0; i < 3; i++) {
+            int axis = i;
+            fields[i] = field(x + (fw + 2) * i, y, fw, FIELD_H, Component.literal("xyz".substring(i, i + 1)), false);
+            fields[i].setTextPredicate(MusicAmbientWidget::isIntInput);
+            fields[i].setText(values[i]);
+            fields[i].setChangedListener(s -> {
+                values[axis] = s;
+                updateSaveButton();
+            });
         }
-        this.trackView.setPlaylist(this.working);
-        this.nameField.setText(zone.name());
-        setCorner(pos1, zone.x1(), zone.y1(), zone.z1());
-        setCorner(pos2, zone.x2(), zone.y2(), zone.z2());
-        applyEditing();
+        y += FIELD_H + ROW_GAP;
+
+        int bw = (colW - GAP) / 2;
+        this.addChild(new WideButton(Position.of(this, x, y), bw, FIELD_H,
+                Component.translatable("berlioz.ambient.setPlayer"), () -> setFromPlayer(fields)));
+        this.addChild(new WideButton(Position.of(this, x + bw + GAP, y), bw, FIELD_H,
+                Component.translatable("berlioz.ambient.setLook"), () -> setFromLook(fields)));
+        return y + FIELD_H + ROW_GAP * 2;
     }
 
-    private void endEdit() {
-        this.editing = false;
-        applyEditing();
+    private SpruceTextFieldWidget field(int x, int y, int w, int h, Component title) {
+        return field(x, y, w, h, title, true);
     }
 
-    private void doSave() {
-        List<String> urls = new ArrayList<>();
-        for (int i = 0; i < working.size(); i++) {
-            Playlist.Music m = working.get(i);
-            if (m != null) {
-                urls.add(m.url());
-            }
+    private SpruceTextFieldWidget field(int x, int y, int w, int h, Component title, boolean placeholder) {
+        SpruceTextFieldWidget f = new SpruceTextFieldWidget(Position.of(this, x, y), w, h, title);
+        f.setRenderTextProvider((str, ignored) ->
+                Component.literal(str).withStyle(s -> s.withFont(GuiStyle.FONT)).getVisualOrderText());
+        this.addChild(f);
+        if (placeholder) {
+            this.addChild(new Placeholder(Position.of(this, x + 4, y + (h - this.labelH) / 2), w - 8, f, title));
         }
-        AmbientZoneData zone = new AmbientZoneData(editId, nameField.getText().trim(),
-                intOf(pos1[0]), intOf(pos1[1]), intOf(pos1[2]),
-                intOf(pos2[0]), intOf(pos2[1]), intOf(pos2[2]), urls);
-        this.onSave.accept(zone);
-        endEdit();
+        return f;
     }
 
-    private void doDelete() {
-        if (this.editId != null) {
-            this.onDelete.accept(this.editId);
+    // Actions, protected against losing unsaved changes
+    private void requestNew() {
+        discardChangesThen(() -> {
+            this.state.startNew();
+            this.onRefresh.run();
+        });
+    }
+
+    private void requestEdit(AmbientZoneData zone) {
+        if (this.state.editing && zone.id().equals(this.state.editId)) return;
+        discardChangesThen(() -> {
+            this.state.startEdit(zone);
+            this.onRefresh.run();
+        });
+    }
+
+    private void requestCancel() {
+        discardChangesThen(() -> {
+            this.state.stop();
+            this.onRefresh.run();
+        });
+    }
+
+    private void requestDelete() {
+        UUID id = this.state.editId;
+        if (id == null) return;
+        this.onConfirm.confirm(Component.translatable("berlioz.ambient.delete.title"),
+                Component.translatable("berlioz.ambient.delete.message", this.state.displayName()),
+                Component.translatable("berlioz.ambient.delete"), () -> {
+                    this.onDelete.accept(id);
+                    this.state.stop();
+                    this.onRefresh.run();
+                });
+    }
+
+    private void requestSave() {
+        if (!this.state.canSave()) return;
+        if (!this.onSave.test(this.state.toZone())) return;
+        this.state.stop();
+        this.onRefresh.run();
+    }
+
+    public void discardChangesThen(Runnable action) {
+        if (!this.state.isDirty()) {
+            action.run();
+            return;
         }
-        endEdit();
+        this.onConfirm.confirm(Component.translatable("berlioz.ambient.unsaved.title"),
+                Component.translatable("berlioz.ambient.unsaved.message", this.state.displayName()),
+                Component.translatable("berlioz.ambient.unsaved.confirm"), action);
     }
 
     private void addTrackFromField() {
         String url = this.urlField.getText().trim();
         if (!url.isEmpty()) {
-            this.working.addMusic(url);
             this.urlField.setText("");
+            this.onSubmitUrl.accept(url);
         }
     }
 
-    private void applyEditing() {
-        for (AbstractSpruceWidget w : editorWidgets) {
-            w.setVisible(this.editing);
+    private void updateSaveButton() {
+        if (this.saveButton != null) this.saveButton.enabled(this.state.canSave());
+    }
+
+    private Component headerText() {
+        return this.state.editId == null && !this.state.hasName()
+                ? Component.translatable("berlioz.ambient.newZone")
+                : Component.literal(this.state.displayName());
+    }
+
+    private List<AmbientZoneData> visibleZones() {
+        String filter = this.searchField.getText().strip().toLowerCase(Locale.ROOT);
+        List<AmbientZoneData> out = new ArrayList<>();
+        for (AmbientZoneData z : BerliozClientNetwork.getAmbientZones()) {
+            if (filter.isEmpty() || z.name().toLowerCase(Locale.ROOT).contains(filter)) out.add(z);
         }
-        this.hint.setVisible(!this.editing);
-    }
-
-    private int buildCorner(int x, int startY, int colW, Component label,
-                            SpruceTextFieldWidget[] fields) {
-        int y = startY;
-        addEditor(new ScaledLabel(Position.of(this, x, y), colW, false, label));
-        y += (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE) + 2;
-
-        int fw = (colW - 2 * 2) / 3;
-        for (int i = 0; i < 3; i++) {
-            fields[i] = field(x + (fw + 2) * i, y, fw, Component.literal("xyz".substring(i, i + 1)));
-            fields[i].setTextPredicate(MusicAmbientWidget::isIntInput);
-        }
-        y += FIELD_H + ROW_GAP;
-
-        int bw = (colW - GAP) / 2;
-        addEditor(new WideButton(Position.of(this, x, y), bw, FIELD_H,
-                Component.translatable("berlioz.ambient.setPlayer"), () -> setFromPlayer(fields)));
-        addEditor(new WideButton(Position.of(this, x + bw + GAP, y), bw, FIELD_H,
-                Component.translatable("berlioz.ambient.setLook"), () -> setFromLook(fields)));
-        return y + FIELD_H + ROW_GAP * 2;
-    }
-
-    private SpruceTextFieldWidget field(int x, int y, int w, Component title) {
-        return field(x, y, w, FIELD_H, title);
-    }
-
-    private SpruceTextFieldWidget field(int x, int y, int w, int h, Component title) {
-        SpruceTextFieldWidget f = new SpruceTextFieldWidget(Position.of(this, x, y), w, h, title);
-        f.setRenderTextProvider((str, ignored) ->
-                Component.literal(str).withStyle(s -> s.withFont(GuiStyle.FONT)).getVisualOrderText());
-        addEditor(f);
-        return f;
-    }
-
-    private void addEditor(AbstractSpruceWidget w) {
-        editorWidgets.add(w);
-        this.addChild(w);
+        return out;
     }
 
     private static void setFromPlayer(SpruceTextFieldWidget[] fields) {
@@ -278,11 +360,11 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
-    private void fillFromWorldEdit() {
+    private static void fillFromWorldEdit(SpruceTextFieldWidget[] pos1, SpruceTextFieldWidget[] pos2) {
         WorldEditTracker wet = WorldEditTracker.getInstance();
         if (wet.hasFirstPosition() && wet.hasSecondPosition()) {
-            setCorner(this.pos1, wet.getFirstX(), wet.getFirstY(), wet.getFirstZ());
-            setCorner(this.pos2, wet.getSecondX(), wet.getSecondY(), wet.getSecondZ());
+            setCorner(pos1, wet.getFirstX(), wet.getFirstY(), wet.getFirstZ());
+            setCorner(pos2, wet.getSecondX(), wet.getSecondY(), wet.getSecondZ());
         }
     }
 
@@ -294,16 +376,6 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
 
     private static boolean isIntInput(String s) {
         return s.isEmpty() || s.equals("-") || s.matches("-?\\d+");
-    }
-
-    private static int intOf(SpruceTextFieldWidget field) {
-        String s = field.getText().trim();
-        if (s.isEmpty() || s.equals("-")) return 0;
-        try {
-            return Integer.parseInt(s);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
     }
 
     private static String arrowFor(double dx, double dz) {
@@ -329,6 +401,95 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
 
     private static Component carlito(String s) {
         return Component.literal(s).withStyle(style -> style.withFont(GuiStyle.FONT));
+    }
+
+    private static Component styled(Component c) {
+        return c.copy().withStyle(s -> s.withFont(GuiStyle.FONT));
+    }
+
+    // hint
+    private static final class Placeholder extends AbstractSpruceWidget {
+        private final SpruceTextFieldWidget field;
+        private final Component text;
+
+        Placeholder(Position position, int w, SpruceTextFieldWidget field, Component text) {
+            super(position);
+            this.width = w;
+            this.height = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE);
+            this.field = field;
+            this.text = styled(text);
+            this.setActive(false);  // never takes clicks meant for the field
+        }
+
+        @Override
+        protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
+            if (!this.field.getText().isEmpty() || this.field.isFocused()) return;
+            drawText(g, Minecraft.getInstance().font, this.text, this.getX(), this.getY(), GuiStyle.TEXT_DIM);
+        }
+    }
+
+    private static final class LiveLabel extends AbstractSpruceWidget {
+        private final Supplier<Component> text;
+        private final Supplier<Integer> color;
+        private boolean fitted = false;
+
+        LiveLabel(Position position, int w, Supplier<Component> text, Supplier<Integer> color) {
+            super(position);
+            this.width = w;
+            this.height = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE);
+            this.text = text;
+            this.color = color;
+            this.setActive(false);
+        }
+
+        LiveLabel fitted() {
+            this.fitted = true;
+            return this;
+        }
+
+        @Override
+        protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
+            Font font = Minecraft.getInstance().font;
+            if (this.fitted) {
+                TextFit.draw(g, font, this.text.get().getString(), Style.EMPTY.withFont(GuiStyle.FONT),
+                        this.getX(), this.getY(), this.getWidth(), GuiStyle.TEXT_SCALE, this.color.get(), false, mx, my);
+            } else {
+                drawText(g, font, styled(this.text.get()), this.getX(), this.getY(), this.color.get());
+            }
+        }
+    }
+
+    private static final class WrappedText extends AbstractSpruceWidget {
+        private final Component text;
+        private final int color;
+        private final List<FormattedCharSequence> lines;
+        private final int lineH;
+
+        WrappedText(Position position, int w, Component text, int color) {
+            super(position);
+            Font font = Minecraft.getInstance().font;
+            this.width = w;
+            this.text = text;
+            this.color = color;
+            this.lines = font.split(styled(text), (int) (w / GuiStyle.TEXT_SCALE));
+            this.lineH = (int) Math.ceil(font.lineHeight * GuiStyle.TEXT_SCALE) + 1;
+            this.height = this.lines.size() * this.lineH;
+            this.setActive(false);
+        }
+
+        @Override
+        protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
+            Font font = Minecraft.getInstance().font;
+            int y = this.getY();
+            for (FormattedCharSequence line : this.lines) {
+                g.pose().pushMatrix();
+                g.pose().translate(this.getX(), y);
+                g.pose().scale(GuiStyle.TEXT_SCALE, GuiStyle.TEXT_SCALE);
+                g.text(font, line, 0, 0, this.color, false);
+                g.pose().popMatrix();
+                y += this.lineH;
+            }
+        }
     }
 
     private static final class Panel extends AbstractSpruceWidget {
@@ -358,7 +519,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             this.width = w;
             this.height = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE);
             this.centered = centered;
-            this.text = text.copy().withStyle(s -> s.withFont(GuiStyle.FONT));
+            this.text = styled(text);
         }
 
         @Override
@@ -384,7 +545,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         private static final int MINI_H = 11;
         private static final int SCROLL_STEP = 14;
 
-        private int scrollPx = 0;
+        private final ScrollBar bar = new ScrollBar();
 
         ZoneListView(Position position, int w, int h) {
             super(position);
@@ -396,38 +557,53 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             return ENTRY_H + ENTRY_GAP;
         }
 
-        private int maxScroll(int n) {
+        private void layoutBar(int n) {
             int contentH = Math.max(0, n * rowStride() - ENTRY_GAP);
-            return Math.max(0, contentH - (this.getHeight() - INSET * 2));
+            this.bar.layout(this.getX() + this.getWidth() - 1 - ScrollBar.WIDTH, this.getY() + 1,
+                    this.getHeight() - 2, this.getHeight() - INSET * 2, contentH);
+        }
+
+        private int entryWidth() {
+            return this.getWidth() - INSET * 2 - ScrollBar.RESERVED;
         }
 
         @Override
         protected boolean onMouseScroll(double mx, double my, double sx, double sy) {
-            int n = BerliozClientNetwork.getAmbientZones().size();
-            this.scrollPx = Math.max(0, Math.min(maxScroll(n), this.scrollPx - (int) Math.signum(sy) * SCROLL_STEP));
+            layoutBar(MusicAmbientWidget.this.visibleZones().size());
+            this.bar.wheel(sy, SCROLL_STEP);
             return true;
         }
 
         @Override
+        protected boolean onMouseDrag(MouseButtonEvent event, double dx, double dy) {
+            layoutBar(MusicAmbientWidget.this.visibleZones().size());
+            return this.bar.drag(event.y());
+        }
+
+        @Override
+        protected boolean onMouseRelease(MouseButtonEvent event) {
+            return this.bar.release();
+        }
+
+        @Override
         protected boolean onMouseClick(MouseButtonEvent event, boolean dbl) {
-            List<AmbientZoneData> zones = BerliozClientNetwork.getAmbientZones();
-            int rel = (int) event.y() - (this.getY() + INSET) + this.scrollPx;
+            List<AmbientZoneData> zones = MusicAmbientWidget.this.visibleZones();
+            layoutBar(zones.size());
+            if (this.bar.click(event.x(), event.y())) return true;
+            int rel = (int) event.y() - (this.getY() + INSET) + this.bar.scroll();
             if (rel < 0) return false;
             int index = rel / rowStride();
             int within = rel % rowStride();
             if (index >= zones.size() || within >= ENTRY_H) return false;
             AmbientZoneData zone = zones.get(index);
-            int btnX = this.getX() + this.getWidth() - INSET - MINI_W;
+            int btnX = this.getX() + INSET + entryWidth() - MINI_W;
             int mx = (int) event.x();
-            if (mx >= btnX && mx < btnX + MINI_W) {
-                if (within < MINI_H) {
-                    MusicAmbientWidget.this.onTp.accept(zone);
-                } else if (within >= MINI_H + 2 && within < MINI_H * 2 + 2) {
-                    MusicAmbientWidget.this.beginEdit(zone);
-                }
-                return true;
+            if (mx >= btnX && mx < btnX + MINI_W && within < MINI_H) {
+                MusicAmbientWidget.this.onTp.accept(zone);
+            } else {
+                MusicAmbientWidget.this.requestEdit(zone);
             }
-            return false;
+            return true;
         }
 
         @Override
@@ -439,33 +615,40 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             g.fill(x, y, x + w, y + h, GuiStyle.LIST_BG);
             drawBorder(g, x, y, w, h, GuiStyle.LIST_BORDER);
 
-            List<AmbientZoneData> zones = BerliozClientNetwork.getAmbientZones();
+            List<AmbientZoneData> zones = MusicAmbientWidget.this.visibleZones();
+            layoutBar(zones.size());
+            this.bar.render(g);
             LocalPlayer p = Minecraft.getInstance().player;
             Font font = Minecraft.getInstance().font;
             g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
             for (int i = 0; i < zones.size(); i++) {
-                int entryY = y + INSET - this.scrollPx + i * rowStride();
+                int entryY = y + INSET - this.bar.scroll() + i * rowStride();
                 if (entryY + ENTRY_H <= y || entryY >= y + h) continue;
-                drawEntry(g, font, zones.get(i), p, x + INSET, entryY, w - INSET * 2, mx, my);
+                boolean inList = mx >= x && mx < x + w && my >= y && my < y + h;
+                drawEntry(g, font, zones.get(i), p, x + INSET, entryY, entryWidth(),
+                        inList ? mx : -1, inList ? my : -1);
             }
             g.disableScissor();
         }
 
-        private void drawEntry(SpruceGuiGraphics g, Font font, AmbientZoneData zone, LocalPlayer p, int ex, int ey, int ew, int mx, int my) {
-            boolean current = MusicAmbientWidget.this.editing && zone.id().equals(MusicAmbientWidget.this.editId);
+        private void drawEntry(SpruceGuiGraphics g, Font font, AmbientZoneData zone, LocalPlayer p,
+                               int ex, int ey, int ew, int mx, int my) {
+            boolean current = MusicAmbientWidget.this.state.editing
+                    && zone.id().equals(MusicAmbientWidget.this.state.editId);
             g.fill(ex, ey, ex + ew, ey + ENTRY_H, current ? GuiStyle.ENTRY_CURRENT : GuiStyle.ENTRY_BG);
 
             String name = zone.name().isEmpty() ? "?" : zone.name();
-            drawText(g, font, carlito(name), ex + 2, ey + 2, current ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT);
+            TextFit.draw(g, font, name, Style.EMPTY.withFont(GuiStyle.FONT), ex + 2, ey + 2, ew - MINI_W - 4,
+                    GuiStyle.TEXT_SCALE, current ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT, false, mx, my);
 
             String dist = "--";
             String arrow = "";
             if (p != null) {
-                double dx = zone.centerX() - p.getX();
-                double dy = zone.centerY() - p.getY();
-                double dz = zone.centerZ() - p.getZ();
-                dist = (int) Math.sqrt(dx * dx + dy * dy + dz * dz) + "m";
-                arrow = arrowFor(dx, dz);
+                double edge = zone.edgeDistance(p.getX(), p.getY(), p.getZ());
+                dist = (int) Math.ceil(edge) + "m";
+                if (edge > 0) {
+                    arrow = arrowFor(zone.nearestX(p.getX()) - p.getX(), zone.nearestZ(p.getZ()) - p.getZ());
+                }
             }
             g.pose().pushMatrix();
             g.pose().translate(ex + 2, ey + 14);
@@ -488,5 +671,4 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                     bx + (MINI_W - iconSize) / 2, by + 1, iconSize, iconSize);
         }
     }
-
 }

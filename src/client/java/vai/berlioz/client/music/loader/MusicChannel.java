@@ -23,6 +23,7 @@ public final class MusicChannel {
 
     private MusicSourcePlayer currentPlayer = null;
     private String currentUrl = "";
+    private String titleOverride = "";
 
     private Bus bus = Bus.DJ;
     private float sliderGain = 1f;
@@ -73,6 +74,11 @@ public final class MusicChannel {
     }
 
     public void loadAt(String url, float offsetSeconds, Bus bus, float fadeSeconds, Consumer<String> onError) {
+        loadAt(url, offsetSeconds, bus, fadeSeconds, "", onError);
+    }
+
+    public void loadAt(String url, float offsetSeconds, Bus bus, float fadeSeconds, String title,
+                       Consumer<String> onError) {
         if (!ExternalMusicManager.isOriginAllowed(url)) {
             onError.accept("This source is disabled in the Berlioz config");
             return;
@@ -105,6 +111,7 @@ public final class MusicChannel {
 
         this.bus = bus;
         this.currentUrl = url;
+        this.titleOverride = title == null ? "" : title.strip();
         LOGGER.info("[{}] Loading ordered URL at {}s (fade out {}s, in {}s): {}",
                 name, offsetSeconds, fadeOut, fadeIn, url);
         int gen = ++generation;
@@ -182,7 +189,8 @@ public final class MusicChannel {
     }
 
     public String getTrackName() {
-        return (currentPlayer != null) ? currentPlayer.getName() : "";
+        if (currentPlayer == null) return "";
+        return titleOverride.isEmpty() ? currentPlayer.getName() : titleOverride;
     }
 
     public String getTrackUrl() {

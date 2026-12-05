@@ -12,10 +12,10 @@ public final class WorldEditTracker {
 
     private static final WorldEditTracker INSTANCE = new WorldEditTracker();
 
-    private static final Pattern FIRST_POSITION =
-            Pattern.compile("First position set to \\((-?\\d+), (-?\\d+), (-?\\d+)\\)");
-    private static final Pattern SECOND_POSITION =
-            Pattern.compile("Second position set to \\((-?\\d+), (-?\\d+), (-?\\d+)\\)");
+    private static final Pattern FIRST_POSITION = Pattern.compile(
+            "(?:First position set to|Première position définie en) \\((-?\\d+), (-?\\d+), (-?\\d+)\\)");
+    private static final Pattern SECOND_POSITION = Pattern.compile(
+            "(?:Second position set to|Seconde position définie en) \\((-?\\d+), (-?\\d+), (-?\\d+)\\)");
 
     private boolean hasFirst = false;
     private int firstX;

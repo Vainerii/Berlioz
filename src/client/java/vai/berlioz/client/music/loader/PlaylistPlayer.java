@@ -25,6 +25,7 @@ public final class PlaylistPlayer {
     private final Deque<Integer> history = new ArrayDeque<>();
 
     private int currentIndex = -1;
+    private Playlist.Music currentMusic = null;
     private String currentUrl = "";
     private boolean random = false;
     private Repeat repeat = Repeat.OFF;
@@ -54,7 +55,14 @@ public final class PlaylistPlayer {
     }
 
     public int getCurrentIndex() {
+        syncIndex();
         return currentIndex;
+    }
+
+    private void syncIndex() {
+        if (currentMusic == null) return;
+        int index = PlaylistManager.getInstance().indexOf(currentMusic);
+        if (index >= 0) currentIndex = index;
     }
 
     public boolean isRandom() {
@@ -101,9 +109,11 @@ public final class PlaylistPlayer {
     public void play(int index) {
         Playlist.Music music = PlaylistManager.getInstance().get(index);
         if (music == null) return;
+        syncIndex();
         if (currentIndex >= 0 && currentIndex != index) pushHistory(currentIndex);
         shuffleBag.remove((Integer) index);
         this.currentIndex = index;
+        this.currentMusic = music;
         startUrl(music.url());
     }
 
@@ -116,6 +126,7 @@ public final class PlaylistPlayer {
             this.onResumed.run();
             return;
         }
+        syncIndex();
         play(Math.max(currentIndex, 0));
     }
 
@@ -147,6 +158,7 @@ public final class PlaylistPlayer {
     public void resetForNewPlaylist() {
         stop();
         this.currentIndex = -1;
+        this.currentMusic = null;
     }
 
     // A track ended here. Even the DJ only reports it: the server, which owns the broadcast timeline,
@@ -158,6 +170,7 @@ public final class PlaylistPlayer {
     }
 
     public void onSourceEnded(String url) {
+        syncIndex();
         if (!playing || paused || !url.equals(currentUrl)) return;
         int index = (repeat == Repeat.ONE && currentIndex >= 0) ? currentIndex : nextIndex();
         if (index >= 0) {
@@ -170,6 +183,7 @@ public final class PlaylistPlayer {
     }
 
     public void onTrackErrored() {
+        syncIndex();
         if (isImposed() || !playing) {
             this.onListenerTrackEnded.run();
             return;
@@ -199,12 +213,14 @@ public final class PlaylistPlayer {
     }
 
     public void next() {
+        syncIndex();
         this.consecutiveErrors = 0;
         int index = nextIndex();
         if (index >= 0) play(index);
     }
 
     public void previous() {
+        syncIndex();
         this.consecutiveErrors = 0;
         if (random) {
             if (!history.isEmpty()) replay(history.pop());
@@ -224,8 +240,15 @@ public final class PlaylistPlayer {
         return ExternalMusicManager.getInstance().currentBus() != MusicChannel.Bus.DJ;
     }
 
+    public String getCurrentAlias() {
+        syncIndex();
+        Playlist.Music music = PlaylistManager.getInstance().get(currentIndex);
+        return music != null ? music.alias() : "";
+    }
+
     // Known duration of the current track in seconds, 0 if not resolved yet
     public float getCurrentDuration() {
+        syncIndex();
         Playlist.Music music = PlaylistManager.getInstance().get(currentIndex);
         return music != null ? music.duration() : 0f;
     }
@@ -269,6 +292,7 @@ public final class PlaylistPlayer {
         Playlist.Music music = PlaylistManager.getInstance().get(index);
         if (music == null) return;
         this.currentIndex = index;
+        this.currentMusic = music;
         startUrl(music.url());
     }
 

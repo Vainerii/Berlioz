@@ -102,12 +102,14 @@ public final class BerliozClientNetwork {
             byte kind;
             String url;
             float fade;
+            String title;
             try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(body))) {
                 offset = in.readFloat();
                 paused = in.readBoolean();
                 kind = in.readByte();
                 url = in.readUTF();
                 fade = BerliozClientNetwork.readOptionalFloat(in, MusicChannel.FADE_CLIENT_DEFAULT);
+                title = in.available() > 0 ? in.readUTF() : "";
             } catch (IOException e) {
                 LOGGER.warn("Invalid play order packet");
                 return;
@@ -124,7 +126,7 @@ public final class BerliozClientNetwork {
             }
             LOGGER.info("Broadcast play order: {} @ {}s (paused={}, bus={}, fade={})", url, offset, paused, bus, fade);
             ExternalMusicManager mgr = ExternalMusicManager.getInstance();
-            mgr.loadAt(url, offset, bus, fade, err -> LOGGER.warn("Failed broadcast track {}: {}", url, err));
+            mgr.loadAt(url, offset, bus, fade, title, err -> LOGGER.warn("Failed broadcast track {}: {}", url, err));
             if (paused) mgr.pause();
         });
         registerReceiver(MessageType.STOP_ORDER, (_, body) -> {
@@ -154,7 +156,7 @@ public final class BerliozClientNetwork {
 
         PlaylistPlayer player = PlaylistPlayer.get();
         player.onPlayStarted = url -> broadcastStart(url, player.getRadius(), player.getFade(),
-                player.getCurrentDuration());
+                player.getCurrentDuration(), player.getCurrentAlias());
         player.onPaused = BerliozClientNetwork::broadcastPause;
         player.onResumed = BerliozClientNetwork::broadcastResume;
         player.onStopped = () -> broadcastStop(player.getFade());
@@ -189,13 +191,14 @@ public final class BerliozClientNetwork {
         send(MessageType.CACHE_REQUEST, radiusUrlBody(url, radius));
     }
 
-    public static void broadcastStart(String url, int radius, float fade, float duration) {
+    public static void broadcastStart(String url, int radius, float fade, float duration, String title) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
             out.writeInt(radius);
             out.writeUTF(url);
             out.writeFloat(fade);
             out.writeFloat(duration > 0f ? duration : -1f);
+            out.writeUTF(title);
         } catch (IOException e) {
             return;
         }
@@ -225,11 +228,22 @@ public final class BerliozClientNetwork {
 
     // Ambient zones
 
-    public static void requestZoneList(int radius) {
-        send(MessageType.ZONE_LIST_REQUEST, ByteBuffer.allocate(Integer.BYTES).putInt(radius).array());
+    public static void requestZoneList(int radius, String nameFilter) {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(baos)) {
+            out.writeInt(radius);
+            out.writeUTF(nameFilter);
+        } catch (IOException e) {
+            return;
+        }
+        send(MessageType.ZONE_LIST_REQUEST, baos.toByteArray());
     }
 
-    public static void saveZone(AmbientZoneData zone) {
+    // Client->server packets are capped at 32767 bytes by Minecraft
+    private static final int MAX_SERVERBOUND_BODY = 32000;
+
+    /** Sends the zone; false (nothing sent) if it is too big for one packet */
+    public static boolean saveZone(AmbientZoneData zone) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
             boolean hasId = zone.id() != null;
@@ -249,10 +263,17 @@ public final class BerliozClientNetwork {
             for (String url : zone.urls()) {
                 out.writeUTF(url);
             }
+            // Appended block (an older server ignores it) aliases aligned with urls
+            out.writeInt(zone.aliases().size());
+            for (String alias : zone.aliases()) {
+                out.writeUTF(alias);
+            }
         } catch (IOException e) {
-            return;
+            return false;
         }
+        if (baos.size() > MAX_SERVERBOUND_BODY) return false;
         send(MessageType.ZONE_SAVE, baos.toByteArray());
+        return true;
     }
 
     public static void deleteZone(UUID id) {
@@ -292,6 +313,14 @@ public final class BerliozClientNetwork {
                     urls.add(in.readUTF());
                 }
                 out.add(new AmbientZoneData(id, name, x1, y1, z1, x2, y2, z2, urls));
+            }
+            for (int i = 0; i < out.size() && in.available() > 0; i++) {
+                int n = in.readInt();
+                List<String> aliases = new ArrayList<>();
+                for (int j = 0; j < n; j++) {
+                    aliases.add(in.readUTF());
+                }
+                out.set(i, out.get(i).withAliases(aliases));
             }
         } catch (IOException e) {
             LOGGER.warn("Invalid packet");

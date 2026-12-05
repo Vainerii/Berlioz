@@ -13,6 +13,7 @@ import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import vai.berlioz.client.config.BerliozConfig;
@@ -255,22 +256,17 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
-            int textW = font.width(this.text);
+            Style style = Style.EMPTY.withFont(GuiStyle.FONT);
+            int maxW = (int) (this.getWidth() / this.scale);
+            int textW = Math.min(font.width(this.text), maxW);
             int xOffset = switch (this.alignment) {
                 case CENTER -> (int) ((this.getWidth() - textW * this.scale) / 2.0f);
                 case RIGHT -> (int) (this.getWidth() - textW * this.scale);
                 default -> 0;
             };
-            float originX = this.getX() + xOffset;
-            float originY = this.getY();
-            g.enableScissor(this.getX(), this.getY(),
-                    this.getX() + this.getWidth(), this.getY() + this.getHeight());
-            g.pose().pushMatrix();
-            g.pose().translate(originX, originY);
-            g.pose().scale(this.scale, this.scale);
-            g.text(font, this.text, 0, 0, 0xffffffff, true);
-            g.pose().popMatrix();
-            g.disableScissor();
+            // On the HUD the mouse is (-1, -1), no tooltip outside menus
+            TextFit.draw(g, font, this.text.getString(), style, this.getX() + xOffset, this.getY(),
+                    this.getWidth() - xOffset, this.scale, 0xffffffff, true, mx, my);
         }
     }
 

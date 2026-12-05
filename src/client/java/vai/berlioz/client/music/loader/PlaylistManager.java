@@ -31,6 +31,7 @@ public final class PlaylistManager {
         String url;
         String name;
         float duration;
+        String alias;
     }
 
     public static synchronized Playlist getInstance() {
@@ -54,7 +55,9 @@ public final class PlaylistManager {
                     Files.readString(path, StandardCharsets.UTF_8), ENTRY_LIST);
             if (entries == null) return;
             for (Entry e : entries) {
-                if (e != null && e.url != null) PLAYLIST.addResolved(e.url, e.name != null ? e.name : e.url, e.duration);
+                if (e != null && e.url != null) {
+                    PLAYLIST.addResolved(e.url, e.name != null ? e.name : e.url, e.duration, e.alias);
+                }
             }
             LOGGER.info("Loaded {} playlist track(s).", PLAYLIST.size());
         } catch (IOException | JsonSyntaxException ex) {
@@ -69,8 +72,9 @@ public final class PlaylistManager {
             if (m == null) continue;
             Entry e = new Entry();
             e.url = m.url();
-            e.name = m.name();
+            e.name = m.originalName();
             e.duration = m.duration();
+            e.alias = m.alias();
             entries.add(e);
         }
         Path path = file();
