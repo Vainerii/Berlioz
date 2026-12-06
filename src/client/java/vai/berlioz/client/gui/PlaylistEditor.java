@@ -141,16 +141,20 @@ final class PlaylistEditor {
     void askSave() {
         open(new NameInputScreen(this.host, Component.translatable("berlioz.playlists.save.title"), "",
                 Component.translatable("berlioz.playlists.save"),
-                name -> !name.isEmpty(),
+                // a root playlist with that name can be overwritten ; a root folder with that name blocks it
+                name -> !name.isEmpty() && (SavedPlaylists.findInRoot(name) != null
+                        || !SavedPlaylists.nameTaken(SavedPlaylists.root(), name, null)),
                 name -> {
-                    Runnable save = () -> {
-                        SavedPlaylists.save(name, this.target.get());
+                    SavedPlaylists.Item existing = SavedPlaylists.findInRoot(name);
+                    if (existing == null) {
+                        SavedPlaylists.createPlaylist(SavedPlaylists.root(), name, this.target.get());
                         back();
-                    };
-                    if (!SavedPlaylists.exists(name)) {
-                        save.run();
                         return;
                     }
+                    Runnable save = () -> {
+                        SavedPlaylists.save(existing, this.target.get());
+                        back();
+                    };
                     open(new ChoiceScreen(this.host, Component.translatable("berlioz.playlists.overwrite.title"),
                             Component.translatable("berlioz.playlists.overwrite.message", name),
                             List.of(new ChoiceScreen.Choice(Component.translatable("berlioz.import.replace"), save),
@@ -160,8 +164,9 @@ final class PlaylistEditor {
     }
 
     void askLoad() {
-        open(new PlaylistPickerScreen(this.host, Component.translatable("berlioz.playlists.load.title"), name -> {
-            Playlist saved = SavedPlaylists.load(name);
+        open(PlaylistPickerScreen.playlists(this.host, Component.translatable("berlioz.playlists.load.title"), item -> {
+            String name = item.name();
+            Playlist saved = SavedPlaylists.load(item);
             Runnable replace = () -> {
                 this.beforeReplace.run();
                 Playlist playlist = this.target.get();

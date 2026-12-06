@@ -79,15 +79,16 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         this.labelH = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE);
 
         int innerSide = GuiStyle.PANEL_WIDTH - GuiStyle.PADDING * 2;
-        this.addChild(new ScaledLabel(Position.of(this, 0, 6), width, true,
-                Component.translatable("berlioz.ambient.title")));
+        this.addChild(new MenuHeader(Position.of(this, 0, 0), Component.translatable("berlioz.menu.ambient"),
+                (mx, my) -> this.onOpenMenu.open(mx, my)));
 
-        // Left = search + zone list + new zone
-        this.addChild(new Panel(Position.of(this, 0, 0), GuiStyle.PANEL_WIDTH, height));
-        this.searchField = field(GuiStyle.PADDING, GuiStyle.PADDING, innerSide, GuiStyle.URL_FIELD_H,
+        // Left, below menu header = search + zone list + new zone
+        int leftTop = MenuHeader.BELOW;
+        this.addChild(new Panel(Position.of(this, 0, leftTop), GuiStyle.PANEL_WIDTH, height - leftTop));
+        this.searchField = field(GuiStyle.PADDING, leftTop + GuiStyle.PADDING, innerSide, GuiStyle.URL_FIELD_H,
                 Component.translatable("berlioz.ambient.search"));
         this.searchField.setChangedListener(text -> this.onSearchChanged.accept(text));
-        int listTop = GuiStyle.PADDING + GuiStyle.URL_FIELD_H + ROW_GAP;
+        int listTop = leftTop + GuiStyle.PADDING + GuiStyle.URL_FIELD_H + ROW_GAP;
         int listH = height - GuiStyle.PADDING - BTN_H - ROW_GAP - listTop;
         this.addChild(new ZoneListView(Position.of(this, GuiStyle.PADDING, listTop), innerSide, listH));
         this.addChild(new WideButton(
@@ -109,12 +110,8 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
     // Right = config + DJ playlist shortcuts, then the edited zone's playlist or a hint
     private void buildRightPanel(int rightX, int height, int innerSide) {
         this.addChild(new Panel(Position.of(this, rightX, 0), GuiStyle.PANEL_WIDTH, height));
-        int menuGap = 4;
-        this.addChild(new WideButton(Position.of(this, rightX + GuiStyle.PADDING, GuiStyle.PADDING), BACK_H, BACK_H,
-                Component.empty(), BerliozMenu.ICON,
-                () -> this.onOpenMenu.open(this.getX() + rightX + GuiStyle.PADDING, this.getY() + GuiStyle.PADDING + BACK_H)));
-        this.addChild(new ScaledLabel(Position.of(this, rightX + GuiStyle.PADDING + BACK_H + menuGap,
-                GuiStyle.PADDING + (BACK_H - this.labelH) / 2), innerSide - BACK_H - menuGap, false,
+        this.addChild(new ScaledLabel(Position.of(this, rightX + GuiStyle.PADDING,
+                GuiStyle.PADDING + (BACK_H - this.labelH) / 2), innerSide, false,
                 Component.translatable("berlioz.ambient.zonePlaylist")));
         int top = GuiStyle.PADDING + BACK_H + ROW_GAP;
 

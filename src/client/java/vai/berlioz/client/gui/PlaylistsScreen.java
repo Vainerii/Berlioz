@@ -28,8 +28,8 @@ public class PlaylistsScreen extends SpruceScreen {
     private static final int ROW_GAP = 4;
 
     private final Screen parent;
-    private List<SavedPlaylists.Info> saved = List.of();
-    private String selectedName = null;
+    private final PlaylistBrowser browser = new PlaylistBrowser(_ -> true);
+    private SavedPlaylists.Item selectedItem = null;
     private Playlist selected = null;
 
     public PlaylistsScreen(Screen parent) {
@@ -40,35 +40,58 @@ public class PlaylistsScreen extends SpruceScreen {
     @Override
     protected void init() {
         super.init();
-        this.saved = SavedPlaylists.list();
+        this.browser.refresh();
         int side = GuiStyle.PANEL_WIDTH;
         int innerSide = side - PADDING * 2;
+        int labelH = (int) Math.ceil(this.font.lineHeight * GuiStyle.TEXT_SCALE);
 
         SpruceContainerWidget root = new SpruceContainerWidget(Position.of(0, 0), this.width, this.height);
-        root.addChild(new Label(Position.of(root, 0, 6), this.width, true,
-                () -> Component.translatable("berlioz.menu.playlists"), GuiStyle.TEXT));
+        root.addChild(new MenuHeader(Position.of(root, 0, 0), Component.translatable("berlioz.menu.playlists"),
+                (mx, my) -> BerliozMenu.open(this, this.parent, BerliozMenu.Page.PLAYLISTS, mx, my, Runnable::run)));
 
-        root.addChild(new Panel(Position.of(root, 0, 0), side, this.height));
-        root.addChild(new WideButton(Position.of(root, PADDING, PADDING), BerliozMenu.BUTTON_SIZE, BerliozMenu.BUTTON_SIZE,
-                Component.empty(), BerliozMenu.ICON, () -> BerliozMenu.open(this, this.parent, BerliozMenu.Page.PLAYLISTS,
-                        PADDING, PADDING + BerliozMenu.BUTTON_SIZE, Runnable::run)));
-        int listTop = PADDING + BerliozMenu.BUTTON_SIZE + ROW_GAP;
-        int actionsY = this.height - PADDING - BTN_H * 2 - ROW_GAP;
+        int leftTop = MenuHeader.BELOW;
+        root.addChild(new Panel(Position.of(root, 0, leftTop), side, this.height - leftTop));
+        int pathY = leftTop + PADDING;
+        root.addChild(new PlaylistBrowser.PathLine(Position.of(root, PADDING, pathY), innerSide, this.browser));
+        int listTop = pathY + labelH + ROW_GAP;
+        int actionsY = this.height - PADDING - BTN_H * 3 - ROW_GAP * 2;
         SimpleListView list = new SimpleListView(Position.of(root, PADDING, listTop), innerSide,
-                actionsY - ROW_GAP - listTop, this::rows);
+                actionsY - ROW_GAP - listTop, () -> this.browser.rows(this.selectedItem, this.selected));
         list.onClick = index -> {
-            if (index < this.saved.size()) select(this.saved.get(index).name());
+            if (this.browser.isUpRow(index)) {
+                this.browser.up();
+                clearSelection();
+                return;
+            }
+            SavedPlaylists.Item item = this.browser.at(index);
+            if (item != null && !item.equals(this.selectedItem)) select(item);
+        };
+        list.onDoubleClick = index -> {
+            SavedPlaylists.Item item = this.browser.at(index);
+            if (item != null && item.isFolder()) {
+                this.browser.enter(item);
+                clearSelection();
+            }
         };
         root.addChild(list);
-        boolean has = this.selected != null;
+
+        boolean has = this.selectedItem != null;
+        boolean hasPlaylist = has && !this.selectedItem.isFolder();
         int bw = (innerSide - ROW_GAP) / 2;
+        int rightX = PADDING + bw + ROW_GAP;
+        int row2 = actionsY + BTN_H + ROW_GAP;
+        int row3 = row2 + BTN_H + ROW_GAP;
         root.addChild(new WideButton(Position.of(root, PADDING, actionsY), bw, BTN_H,
                 Component.translatable("berlioz.playlists.new"), this::askNew));
-        root.addChild(new WideButton(Position.of(root, PADDING + bw + ROW_GAP, actionsY), bw, BTN_H,
+        root.addChild(new WideButton(Position.of(root, rightX, actionsY), bw, BTN_H,
+                Component.translatable("berlioz.playlists.newFolder"), this::askNewFolder));
+        root.addChild(new WideButton(Position.of(root, PADDING, row2), bw, BTN_H,
                 Component.translatable("berlioz.playlists.rename"), this::askRename).enabled(has));
-        root.addChild(new WideButton(Position.of(root, PADDING, actionsY + BTN_H + ROW_GAP), bw, BTN_H,
-                Component.translatable("berlioz.playlists.duplicate"), this::askDuplicate).enabled(has));
-        root.addChild(new WideButton(Position.of(root, PADDING + bw + ROW_GAP, actionsY + BTN_H + ROW_GAP), bw, BTN_H,
+        root.addChild(new WideButton(Position.of(root, rightX, row2), bw, BTN_H,
+                Component.translatable("berlioz.playlists.duplicate"), this::askDuplicate).enabled(hasPlaylist));
+        root.addChild(new WideButton(Position.of(root, PADDING, row3), bw, BTN_H,
+                Component.translatable("berlioz.playlists.move"), this::askMove).enabled(has));
+        root.addChild(new WideButton(Position.of(root, rightX, row3), bw, BTN_H,
                 Component.translatable("berlioz.ambient.delete"), this::askDelete).enabled(has));
 
         int cx = Math.max(side + GAP, (this.width - CENTER_W) / 2);
@@ -76,16 +99,16 @@ public class PlaylistsScreen extends SpruceScreen {
         int panelH = this.height - top - GAP;
         int inner = CENTER_W - PADDING * 2;
         root.addChild(new Panel(Position.of(root, cx, top), CENTER_W, panelH));
-        int labelH = (int) Math.ceil(this.font.lineHeight * GuiStyle.TEXT_SCALE);
-        if (!has) {
+        if (!hasPlaylist) {
             root.addChild(new Label(Position.of(root, cx, top + panelH / 2 - labelH / 2), CENTER_W, true,
                     () -> Component.translatable("berlioz.playlists.pick"), GuiStyle.TEXT_DIM));
             this.addRenderableWidget(root);
             return;
         }
         int y = top + PADDING;
+        String title = this.selectedItem.name();
         root.addChild(new Label(Position.of(root, cx + PADDING, y), inner, false,
-                () -> Component.literal(this.selectedName), GuiStyle.TEXT_ACCENT));
+                () -> Component.literal(title), GuiStyle.TEXT_ACCENT));
         y += labelH + ROW_GAP;
         int addY = top + panelH - PADDING - GuiStyle.ADD_BUTTON_H;
         int urlY = addY - 2 - GuiStyle.URL_FIELD_H;
@@ -107,76 +130,127 @@ public class PlaylistsScreen extends SpruceScreen {
         this.addRenderableWidget(root);
     }
 
-    private List<SimpleListView.Row> rows() {
-        List<SimpleListView.Row> out = new ArrayList<>();
-        if (this.saved.isEmpty()) {
-            out.add(new SimpleListView.Row(Component.translatable("berlioz.playlists.none").getString(), "", false));
-            return out;
+    private void select(SavedPlaylists.Item item) {
+        this.selectedItem = item;
+        this.selected = null;
+        if (!item.isFolder()) {
+            Playlist playlist = SavedPlaylists.load(item);
+            playlist.setOnChanged(() -> Minecraft.getInstance().execute(() -> SavedPlaylists.save(item, playlist)));
+            this.selected = playlist;
         }
-        for (SavedPlaylists.Info info : this.saved) {
-            boolean isSelected = info.name().equals(this.selectedName);
-            int count = isSelected && this.selected != null ? this.selected.size() : info.trackCount();
-            out.add(new SimpleListView.Row(info.name(),
-                    Component.translatable("berlioz.ambient.tracks", count).getString(), isSelected));
-        }
-        return out;
-    }
-
-    private void select(String name) {
-        this.selectedName = name;
-        Playlist playlist = SavedPlaylists.load(name);
-        playlist.setOnChanged(() -> Minecraft.getInstance().execute(() -> SavedPlaylists.save(name, playlist)));
-        this.selected = playlist;
         this.rebuildWidgets();
     }
 
+    private void clearSelection() {
+        this.selectedItem = null;
+        this.selected = null;
+        this.rebuildWidgets();
+    }
 
-    private static boolean isFreeName(String name, String allowed) {
-        return !name.isEmpty() && (name.equals(allowed) || !SavedPlaylists.exists(name));
+    private void reselect(SavedPlaylists.Item item) {
+        this.browser.refresh();
+        for (SavedPlaylists.Item fresh : SavedPlaylists.children(this.browser.current())) {
+            if (fresh.equals(item)) {
+                select(fresh);
+                return;
+            }
+        }
+        clearSelection();
+    }
+
+    private boolean isFreeName(String name, SavedPlaylists.Item except) {
+        return !name.isEmpty() && !SavedPlaylists.nameTaken(this.browser.current(), name, except);
     }
 
     private void askNew() {
-        this.minecraft.setScreen(new NameInputScreen(this, Component.translatable("berlioz.playlists.new"),
-                "",
-                Component.translatable("berlioz.playlists.create"), name -> PlaylistsScreen.isFreeName(name, null), name -> {
-                    SavedPlaylists.save(name, new Playlist());
+        this.minecraft.setScreen(new NameInputScreen(this, Component.translatable("berlioz.playlists.new"), "",
+                Component.translatable("berlioz.playlists.create"), name -> isFreeName(name, null), name -> {
+                    SavedPlaylists.Item item = SavedPlaylists.createPlaylist(this.browser.current(), name, new Playlist());
                     this.minecraft.setScreen(this);
-                    select(name);
+                    reselect(item);
+                }));
+    }
+
+    private void askNewFolder() {
+        this.minecraft.setScreen(new NameInputScreen(this, Component.translatable("berlioz.playlists.newFolder"), "",
+                Component.translatable("berlioz.playlists.create"), name -> isFreeName(name, null), name -> {
+                    SavedPlaylists.Item item = SavedPlaylists.createFolder(this.browser.current(), name);
+                    this.minecraft.setScreen(this);
+                    reselect(item);
                 }));
     }
 
     private void askRename() {
-        String current = this.selectedName;
+        SavedPlaylists.Item current = this.selectedItem;
         this.minecraft.setScreen(new NameInputScreen(this, Component.translatable("berlioz.playlists.rename"),
-                current, Component.translatable("berlioz.playlists.rename"), name -> PlaylistsScreen.isFreeName(name, current), name -> {
-                    if (!name.equals(current)) SavedPlaylists.rename(current, name);
+                current.name(), Component.translatable("berlioz.playlists.rename"), name -> isFreeName(name, current),
+                name -> {
+                    if (!name.equals(current.name())) SavedPlaylists.rename(current, name);
                     this.minecraft.setScreen(this);
-                    select(name);
+                    reselect(current);
                 }));
     }
 
     private void askDuplicate() {
-        String current = this.selectedName;
-        this.minecraft.setScreen(new NameInputScreen(this, Component.translatable("berlioz.playlists.duplicate"),
-                "", Component.translatable("berlioz.playlists.duplicate"), name -> PlaylistsScreen.isFreeName(name, null), name -> {
-                    SavedPlaylists.duplicate(current, name);
+        SavedPlaylists.Item current = this.selectedItem;
+        this.minecraft.setScreen(new NameInputScreen(this, Component.translatable("berlioz.playlists.duplicate"), "",
+                Component.translatable("berlioz.playlists.duplicate"), name -> isFreeName(name, null), name -> {
+                    SavedPlaylists.Item copy = SavedPlaylists.duplicate(current, name);
                     this.minecraft.setScreen(this);
-                    select(name);
+                    reselect(copy);
                 }));
     }
 
+    private void askMove() {
+        SavedPlaylists.Item current = this.selectedItem;
+        SavedPlaylists.Item from = this.browser.current();
+        this.minecraft.setScreen(PlaylistPickerScreen.folders(this,
+                Component.translatable("berlioz.playlists.move.title", current.name()), target -> {
+                    if (target.equals(from)) {
+                        this.minecraft.setScreen(this);
+                        return;
+                    }
+                    if (current.isFolder() && SavedPlaylists.isInside(current, target)) {
+                        refuseMove(Component.translatable("berlioz.playlists.move.intoItself", current.name()));
+                        return;
+                    }
+                    if (SavedPlaylists.nameTaken(target, current.name(), null)) {
+                        refuseMove(Component.translatable("berlioz.playlists.move.nameTaken", current.name()));
+                        return;
+                    }
+                    SavedPlaylists.move(current, target);
+                    this.minecraft.setScreen(this);
+                    this.browser.refresh();
+                    clearSelection();
+                }));
+    }
+
+    private void refuseMove(Component message) {
+        this.minecraft.setScreen(new ChoiceScreen(this, Component.translatable("berlioz.playlists.move.refused"),
+                message, List.of(new ChoiceScreen.Choice(Component.translatable("berlioz.dialog.ok"),
+                        () -> this.minecraft.setScreen(this)))));
+    }
+
     private void askDelete() {
-        String current = this.selectedName;
-        this.minecraft.setScreen(new ChoiceScreen(this, Component.translatable("berlioz.playlists.delete.title"),
-                Component.translatable("berlioz.playlists.delete.message", current), List.of(
-                        new ChoiceScreen.Choice(Component.translatable("berlioz.ambient.delete"), () -> {
-                            SavedPlaylists.delete(current);
-                            this.selectedName = null;
-                            this.selected = null;
-                            this.minecraft.setScreen(this);
-                        }),
-                        new ChoiceScreen.Choice(Component.translatable("berlioz.dialog.cancel"),
-                                () -> this.minecraft.setScreen(this)))));
+        SavedPlaylists.Item current = this.selectedItem;
+        Component title;
+        Component message;
+        if (current.isFolder()) {
+            title = Component.translatable("berlioz.playlists.deleteFolder.title");
+            message = Component.translatable("berlioz.playlists.deleteFolder.message", current.name());
+        } else {
+            title = Component.translatable("berlioz.playlists.delete.title");
+            message = Component.translatable("berlioz.playlists.delete.message", current.name());
+        }
+        this.minecraft.setScreen(new ChoiceScreen(this, title, message, List.of(
+                new ChoiceScreen.Choice(Component.translatable("berlioz.ambient.delete"), () -> {
+                    SavedPlaylists.delete(current);
+                    this.selectedItem = null;
+                    this.selected = null;
+                    this.minecraft.setScreen(this);
+                }),
+                new ChoiceScreen.Choice(Component.translatable("berlioz.dialog.cancel"),
+                        () -> this.minecraft.setScreen(this)))));
     }
 
     @Override

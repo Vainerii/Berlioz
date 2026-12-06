@@ -5,13 +5,13 @@ import dev.lambdaurora.spruceui.background.SimpleColorBackground;
 import dev.lambdaurora.spruceui.border.SimpleBorder;
 import dev.lambdaurora.spruceui.screen.SpruceScreen;
 import dev.lambdaurora.spruceui.widget.container.SpruceContainerWidget;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import vai.berlioz.client.music.loader.SavedPlaylists;
 
+// Browses the saved playlists: picks a playlist (load) or a destination folder (move)
 final class PlaylistPickerScreen extends SpruceScreen {
     private static final int PANEL_W = 200;
     private static final int PADDING = GuiStyle.PADDING;
@@ -20,48 +20,81 @@ final class PlaylistPickerScreen extends SpruceScreen {
     private static final int LIST_H = 160;
 
     private final Screen parent;
-    private final Consumer<String> onPick;
-    private List<SavedPlaylists.Info> saved = List.of();
+    private final boolean folderMode;
+    private final Consumer<SavedPlaylists.Item> onPick;
+    private final PlaylistBrowser browser;
+    private SavedPlaylists.Item selectedFolder = null;
 
-    PlaylistPickerScreen(Screen parent, Component title, Consumer<String> onPick) {
+    private PlaylistPickerScreen(Screen parent, Component title, boolean folderMode,
+                                 Consumer<SavedPlaylists.Item> onPick) {
         super(title);
         this.parent = parent;
+        this.folderMode = folderMode;
         this.onPick = onPick;
+        this.browser = new PlaylistBrowser(item -> !folderMode || item.isFolder());
+    }
+
+    static PlaylistPickerScreen playlists(Screen parent, Component title, Consumer<SavedPlaylists.Item> onPick) {
+        return new PlaylistPickerScreen(parent, title, false, onPick);
+    }
+
+    static PlaylistPickerScreen folders(Screen parent, Component title, Consumer<SavedPlaylists.Item> onPick) {
+        return new PlaylistPickerScreen(parent, title, true, onPick);
     }
 
     @Override
     protected void init() {
         super.init();
-        this.saved = SavedPlaylists.list();
+        this.browser.refresh();
         int inner = PANEL_W - PADDING * 2;
+        int labelH = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * GuiStyle.TEXT_SCALE);
         int listH = Math.min(LIST_H, this.height - 80);
-        int panelH = PADDING + listH + GAP + BTN_H + PADDING;
+        int listTop = PADDING + labelH + GAP;
+        int panelH = listTop + listH + GAP + BTN_H + PADDING;
         SpruceContainerWidget panel = new SpruceContainerWidget(
                 Position.of((this.width - PANEL_W) / 2, (this.height - panelH) / 2), PANEL_W, panelH);
         panel.setBackground(new SimpleColorBackground(GuiStyle.PANEL_BG));
         panel.setBorder(new SimpleBorder(1, GuiStyle.PANEL_BORDER));
 
-        SimpleListView list = new SimpleListView(Position.of(panel, PADDING, PADDING), inner, listH, this::rows);
+        panel.addChild(new PlaylistBrowser.PathLine(Position.of(panel, PADDING, PADDING), inner, this.browser));
+        SimpleListView list = new SimpleListView(Position.of(panel, PADDING, listTop), inner, listH,
+                () -> this.browser.rows(this.selectedFolder, null));
         list.onClick = index -> {
-            if (index < this.saved.size()) this.onPick.accept(this.saved.get(index).name());
+            if (this.browser.isUpRow(index)) {
+                this.browser.up();
+                this.selectedFolder = null;
+                return;
+            }
+            SavedPlaylists.Item item = this.browser.at(index);
+            if (item == null) return;
+            if (item.isFolder()) {
+                this.selectedFolder = item;
+            } else {
+                this.onPick.accept(item);
+            }
+        };
+        list.onDoubleClick = index -> {
+            SavedPlaylists.Item item = this.browser.at(index);
+            if (item != null && item.isFolder()) {
+                this.browser.enter(item);
+                this.selectedFolder = null;
+            }
         };
         panel.addChild(list);
-        panel.addChild(new WideButton(Position.of(panel, PADDING, PADDING + listH + GAP), inner, BTN_H,
-                Component.translatable("berlioz.dialog.cancel"), this::onClose));
-        this.addRenderableWidget(panel);
-    }
 
-    private List<SimpleListView.Row> rows() {
-        List<SimpleListView.Row> out = new ArrayList<>();
-        if (this.saved.isEmpty()) {
-            out.add(new SimpleListView.Row(Component.translatable("berlioz.playlists.none").getString(), "", false));
-            return out;
+        int btnY = listTop + listH + GAP;
+        if (this.folderMode) {
+            int bw = (inner - GAP) / 2;
+            panel.addChild(new WideButton(Position.of(panel, PADDING, btnY), bw, BTN_H,
+                    Component.translatable("berlioz.playlists.moveHere"), () -> this.onPick.accept(
+                            this.selectedFolder != null ? this.selectedFolder : this.browser.current())));
+            panel.addChild(new WideButton(Position.of(panel, PADDING + bw + GAP, btnY), bw, BTN_H,
+                    Component.translatable("berlioz.dialog.cancel"), this::onClose));
+        } else {
+            panel.addChild(new WideButton(Position.of(panel, PADDING, btnY), inner, BTN_H,
+                    Component.translatable("berlioz.dialog.cancel"), this::onClose));
         }
-        for (SavedPlaylists.Info info : this.saved) {
-            out.add(new SimpleListView.Row(info.name(),
-                    Component.translatable("berlioz.ambient.tracks", info.trackCount()).getString(), false));
-        }
-        return out;
+        this.addRenderableWidget(panel);
     }
 
     @Override

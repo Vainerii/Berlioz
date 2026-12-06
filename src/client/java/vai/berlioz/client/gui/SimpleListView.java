@@ -9,29 +9,39 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Style;
+import net.minecraft.resources.Identifier;
 
 final class SimpleListView extends AbstractSpruceWidget {
     private static final int INSET = 3;
     private static final int ENTRY_H = 22;
     private static final int ENTRY_GAP = 2;
     private static final int SCROLL_STEP = 12;
+    private static final int ICON_SIZE = 8;
 
     static final class Row {
         private final String label;
         private final String detail;
         private final boolean selected;
+        private final Identifier icon;
 
         Row(String label, String detail, boolean selected) {
+            this(label, detail, selected, null);
+        }
+
+        Row(String label, String detail, boolean selected, Identifier icon) {
             this.label = label;
             this.detail = detail;
             this.selected = selected;
+            this.icon = icon;
         }
     }
 
     private final Supplier<List<Row>> rows;
     private final ScrollBar bar = new ScrollBar();
     IntConsumer onClick = _ -> { };
+    IntConsumer onDoubleClick = _ -> { };
 
     SimpleListView(Position position, int w, int h, Supplier<List<Row>> rows) {
         super(position);
@@ -82,6 +92,7 @@ final class SimpleListView extends AbstractSpruceWidget {
         if (index >= n || rel % rowStride() >= ENTRY_H) return false;
         if (event.x() >= this.getX() + INSET + entryWidth()) return false;
         this.onClick.accept(index);
+        if (dbl) this.onDoubleClick.accept(index);
         return true;
     }
 
@@ -111,7 +122,12 @@ final class SimpleListView extends AbstractSpruceWidget {
             Row row = list.get(i);
             int ex = x + INSET;
             g.fill(ex, ey, ex + ew, ey + ENTRY_H, row.selected ? GuiStyle.ENTRY_CURRENT : GuiStyle.ENTRY_BG);
-            TextFit.draw(g, font, row.label, style, ex + 3, ey + 2, ew - 6, GuiStyle.TEXT_SCALE,
+            int labelX = ex + 3;
+            if (row.icon != null) {
+                g.blitSprite(RenderPipelines.GUI_TEXTURED, row.icon, labelX, ey + 2, ICON_SIZE, ICON_SIZE);
+                labelX += ICON_SIZE + 2;
+            }
+            TextFit.draw(g, font, row.label, style, labelX, ey + 2, ex + ew - 3 - labelX, GuiStyle.TEXT_SCALE,
                     row.selected ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT, false, inList ? mx : -1, inList ? my : -1);
             TextFit.draw(g, font, row.detail, style, ex + 3, ey + 12, ew - 6, GuiStyle.TEXT_SCALE,
                     GuiStyle.TEXT_DIM, false, -1, -1);

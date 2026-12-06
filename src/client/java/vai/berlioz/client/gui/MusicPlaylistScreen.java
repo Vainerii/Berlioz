@@ -43,8 +43,6 @@ public class MusicPlaylistScreen extends SpruceScreen {
         this.widget.onClearPlaylist = editor::askClear;
         this.widget.onSavePlaylist = editor::askSave;
         this.widget.onLoadPlaylist = editor::askLoad;
-        this.widget.onOpenMenu = (mx, my) ->
-                BerliozMenu.open(this, this.parent, BerliozMenu.Page.DJ, mx, my, Runnable::run);
         this.widget.onPlayTrack = player::play;
         this.widget.onPlaybackChanged = state -> {
             switch (state) {
@@ -63,6 +61,8 @@ public class MusicPlaylistScreen extends SpruceScreen {
         this.widget.onSeek = seconds -> player.seek((float) seconds);
 
         this.addRenderableWidget(this.widget);
+        this.addRenderableWidget(new MenuHeader(Position.of(0, 0), Component.translatable("berlioz.menu.dj"),
+                (mx, my) -> BerliozMenu.open(this, this.parent, BerliozMenu.Page.DJ, mx, my, Runnable::run)));
     }
 
     @Override

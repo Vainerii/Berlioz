@@ -52,6 +52,8 @@ public class AmbientZoneScreen extends SpruceScreen {
                             () -> this.minecraft.setScreen(this)))));
             return false;
         };
+        this.widget.onRefresh = this::rebuildWidgets;
+        this.widget.onConfirm = this::confirm;
         this.widget.onDelete = BerliozClientNetwork::deleteZone;
         this.widget.onTp = zone -> {
             AmbientZoneScreen.teleportToZone(zone);

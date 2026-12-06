@@ -101,7 +101,6 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     public IntConsumer onPlayTrack = _ -> { };
     public DoubleConsumer onSeek = _ -> { };
 
-    public BerliozMenu.Opener onOpenMenu = (_, _) -> { };
     public Runnable onSavePlaylist = () -> { };
     public Runnable onLoadPlaylist = () -> { };
 
@@ -113,18 +112,8 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.setBackground(new SimpleColorBackground(GuiStyle.PANEL_BG));
         this.setBorder(new SimpleBorder(1, GuiStyle.PANEL_BORDER));
 
-        int headerH = BerliozMenu.BUTTON_SIZE;
-        int menuGap = 4;
-        this.addChild(new WideButton(
-                Position.of(this, PADDING, PADDING), headerH, headerH,
-                Component.empty(), BerliozMenu.ICON,
-                () -> this.onOpenMenu.open(this.getX() + PADDING, this.getY() + PADDING + headerH)));
-        int titleH = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * TEXT_SCALE);
-        this.addChild(new ScaledLabel(Position.of(this, PADDING + headerH + menuGap, PADDING + (headerH - titleH) / 2),
-                WIDTH - PADDING * 2 - headerH - menuGap, Component.translatable("berlioz.menu.dj")));
-
         int row1StartX = (WIDTH - (BTN_SIZE * 5 + BTN_GAP * 4)) / 2;
-        int row1Y = PADDING + headerH + ROW_GAP;
+        int row1Y = PADDING;
         this.previousBtn = new ToggleButton(
                 Position.of(this, row1StartX, row1Y), BTN_SIZE, ICON_PREVIOUS);
         this.playBtn = new ToggleButton(
