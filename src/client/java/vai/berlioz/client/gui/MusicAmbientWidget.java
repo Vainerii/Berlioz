@@ -9,11 +9,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
@@ -42,14 +40,6 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
     private static final int FIELD_H = 16;
     private static final int ROW_GAP = 4;
 
-    private static final Identifier ICON_TELEPORT =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/teleport");
-    private static final Identifier ICON_EDIT =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/edit");
-    private static final Identifier ICON_UP =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/move_up");
-    private static final Identifier ICON_DOWN =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/move_down");
     private static final int PRIORITY_MAX_ROWS = 4;
 
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
@@ -560,10 +550,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
 
     private final class ZoneListView extends AbstractSpruceWidget {
         private static final int INSET = 3;
-        private static final int ENTRY_H = 26;
+        private static final int ENTRY_H = 28;
         private static final int ENTRY_GAP = 2;
         private static final int MINI_W = 22;
-        private static final int MINI_H = 11;
+        private static final int MINI_H = 13;
         private static final int SCROLL_STEP = 14;
 
         private final ScrollBar bar = new ScrollBar();
@@ -679,17 +669,15 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             drawText(g, font, carlito("  " + dist), ex + 2 + 8, ey + 14, GuiStyle.TEXT_DIM);
 
             int btnX = ex + ew - MINI_W;
-            miniButton(g, ICON_TELEPORT, btnX, ey, mx, my);
-            miniButton(g, ICON_EDIT, btnX, ey + MINI_H + 2, mx, my);
+            miniButton(g, GuiIcon.TELEPORT, btnX, ey, mx, my);
+            miniButton(g, GuiIcon.EDIT, btnX, ey + MINI_H + 2, mx, my);
         }
 
-        private void miniButton(SpruceGuiGraphics g, Identifier icon, int bx, int by, int mx, int my) {
+        private void miniButton(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, int mx, int my) {
             boolean hovered = mx >= bx && mx < bx + MINI_W && my >= by && my < by + MINI_H;
             g.fill(bx, by, bx + MINI_W, by + MINI_H, hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG);
             drawBorder(g, bx, by, MINI_W, MINI_H, GuiStyle.BTN_BORDER);
-            int iconSize = MINI_H - 2;
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, icon,
-                    bx + (MINI_W - iconSize) / 2, by + 1, iconSize, iconSize);
+            icon.draw(g, bx, by, MINI_W, MINI_H);
         }
     }
 
@@ -794,21 +782,19 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                 String name = zones.get(i).name().isEmpty() ? "?" : zones.get(i).name();
                 TextFit.draw(g, font, name, Style.EMPTY.withFont(GuiStyle.FONT), rx + 2, ry + 3, upX - rx - 4,
                         GuiStyle.TEXT_SCALE, GuiStyle.TEXT, false, hx, hy);
-                arrow(g, ICON_UP, upX, ry + 1, i > 0, hx, hy);
-                arrow(g, ICON_DOWN, downX, ry + 1, i < zones.size() - 1, hx, hy);
+                arrow(g, GuiIcon.MOVE_UP, upX, ry + 1, i > 0, hx, hy);
+                arrow(g, GuiIcon.MOVE_DOWN, downX, ry + 1, i < zones.size() - 1, hx, hy);
             }
             g.disableScissor();
         }
 
-        private static void arrow(SpruceGuiGraphics g, Identifier icon, int bx, int by, boolean enabled,
+        private static void arrow(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, boolean enabled,
                                   int mx, int my) {
             boolean hovered = enabled && mx >= bx && mx < bx + ARROW_W && my >= by && my < by + ARROW_H;
             g.fill(bx, by, bx + ARROW_W, by + ARROW_H,
                     !enabled ? GuiStyle.PANEL_BG : (hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG));
             drawBorder(g, bx, by, ARROW_W, ARROW_H, GuiStyle.BTN_BORDER);
-            int iconSize = ARROW_H - 2;
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, icon, bx + (ARROW_W - iconSize) / 2, by + 1,
-                    iconSize, iconSize, enabled ? 0xffffffff : 0x59ffffff);
+            icon.draw(g, bx, by, ARROW_W, ARROW_H, enabled ? 0xffffffff : 0x59ffffff);
         }
     }
 }

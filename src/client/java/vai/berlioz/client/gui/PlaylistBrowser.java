@@ -9,12 +9,10 @@ import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.Identifier;
 import vai.berlioz.client.music.loader.Playlist;
 import vai.berlioz.client.music.loader.SavedPlaylists;
 
 final class PlaylistBrowser {
-    private static final Identifier FOLDER_ICON = Identifier.fromNamespaceAndPath("berlioz", "icon/folder_open");
     private static final String UP = "..";
 
     private final List<SavedPlaylists.Item> trail = new ArrayList<>();
@@ -77,7 +75,7 @@ final class PlaylistBrowser {
         for (SavedPlaylists.Item item : this.items) {
             boolean isSelected = item.equals(selected);
             if (item.isFolder()) {
-                out.add(new SimpleListView.Row(item.name(), PlaylistBrowser.folderDetail(item), isSelected, FOLDER_ICON));
+                out.add(new SimpleListView.Row(item.name(), PlaylistBrowser.folderDetail(item), isSelected, GuiIcon.FOLDER_OPEN));
             } else {
                 int count = isSelected && selectedPlaylist != null ? selectedPlaylist.size() : item.count();
                 String detail = count == 0 ? Component.translatable("berlioz.playlists.empty").getString()

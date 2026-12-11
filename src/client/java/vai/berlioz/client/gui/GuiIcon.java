@@ -1,0 +1,54 @@
+package vai.berlioz.client.gui;
+
+import dev.lambdaurora.spruceui.render.SpruceGuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
+
+/** GUI icons, always drawn at their texture size so every pixel stays sharp. */
+enum GuiIcon {
+    MENU("menu", 8, 5),
+    FOLDER_OPEN("folder_open", 9, 7),
+    PLAYLIST_ADD("playlist_add", 9, 7),
+    PLAYLIST_REMOVE("playlist_remove", 9, 7),
+    SAVE("save", 8, 8),
+    PREVIOUS("previous", 7, 7),
+    PLAY("play", 5, 8),
+    PAUSE("pause", 9, 8),
+    STOP("stop", 6, 6),
+    NEXT("next", 7, 7),
+    RANDOM("random", 7, 7),
+    REPEAT("repeat", 8, 8),
+    REPEAT_ONE("repeat_one", 8, 8),
+    LINK("link", 10, 10),
+    VOLUME_UP("volume_up", 10, 9),
+    VOLUME_OFF("volume_off", 10, 9),
+    MOVE_UP("move_up", 7, 4),
+    MOVE_DOWN("move_down", 7, 4),
+    REMOVE("remove", 7, 7),
+    TELEPORT("teleport", 9, 9),
+    EDIT("edit", 8, 8);
+
+    private final Identifier sprite;
+    private final int width;
+    private final int height;
+
+    GuiIcon(String name, int width, int height) {
+        this.sprite = Identifier.fromNamespaceAndPath("berlioz", "icon/" + name);
+        this.width = width;
+        this.height = height;
+    }
+
+    int width() {
+        return this.width;
+    }
+
+    /** Draws the icon centered in the given box. */
+    void draw(SpruceGuiGraphics g, int x, int y, int boxW, int boxH) {
+        draw(g, x, y, boxW, boxH, 0xffffffff);
+    }
+
+    void draw(SpruceGuiGraphics g, int x, int y, int boxW, int boxH, int tint) {
+        g.blitSprite(RenderPipelines.GUI_TEXTURED, this.sprite,
+                x + (boxW - this.width) / 2, y + (boxH - this.height) / 2, this.width, this.height, tint);
+    }
+}

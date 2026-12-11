@@ -6,13 +6,11 @@ import dev.lambdaurora.spruceui.widget.AbstractSpruceWidget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 final class WideButton extends AbstractSpruceWidget {
     private final Component label;
-    private final Identifier icon;
+    private final GuiIcon icon;
     private final Runnable onClick;
     private boolean enabled = true;
 
@@ -20,7 +18,7 @@ final class WideButton extends AbstractSpruceWidget {
         this(position, w, h, label, null, onClick);
     }
 
-    WideButton(Position position, int w, int h, Component label, Identifier icon, Runnable onClick) {
+    WideButton(Position position, int w, int h, Component label, GuiIcon icon, Runnable onClick) {
         super(position);
         this.width = w;
         this.height = h;
@@ -57,13 +55,10 @@ final class WideButton extends AbstractSpruceWidget {
         g.fill(x, y, x + 1, y + h, border);
         g.fill(x + w - 1, y, x + w, y + h, border);
 
-        int inset = 3;
         int regionW = w;
         if (this.icon != null) {
-            int iconSize = h - inset * 2;
-            int iconX = x + w - inset - iconSize;
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, this.icon, iconX, y + inset, iconSize, iconSize);
-            regionW = iconX - x;
+            this.icon.draw(g, x + w - h, y, h, h);
+            regionW = w - (h + this.icon.width()) / 2;
         }
 
         Font font = Minecraft.getInstance().font;

@@ -6,13 +6,11 @@ import dev.lambdaurora.spruceui.widget.AbstractSpruceWidget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 
 final class MenuHeader extends AbstractSpruceWidget {
     private static final int PAD = 3;
     private static final int GAP = 4;
-    private static final int ICON_INSET = 3;
     static final int HEIGHT = BerliozMenu.BUTTON_SIZE + PAD * 2;
     static final int BELOW = HEIGHT + 2;
 
@@ -55,8 +53,7 @@ final class MenuHeader extends AbstractSpruceWidget {
         int by = y + PAD;
         g.fill(bx, by, bx + s, by + s, onButton(mx, my) ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG);
         MenuHeader.border(g, bx, by, s, s, GuiStyle.BTN_BORDER);
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, BerliozMenu.ICON,
-                bx + ICON_INSET, by + ICON_INSET, s - ICON_INSET * 2, s - ICON_INSET * 2);
+        GuiIcon.MENU.draw(g, bx, by, s, s);
 
         Font font = Minecraft.getInstance().font;
         g.pose().pushMatrix();

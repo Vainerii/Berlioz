@@ -14,7 +14,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import vai.berlioz.client.ModMenuIntegration;
 import vai.berlioz.client.network.BerliozClientNetwork;
 
@@ -22,7 +21,6 @@ import vai.berlioz.client.network.BerliozClientNetwork;
  * Burger menu on every Berlioz page
  */
 final class BerliozMenu {
-    static final Identifier ICON = Identifier.fromNamespaceAndPath("berlioz", "icon/menu");
     static final int BUTTON_SIZE = 16;
 
     enum Page { DJ, AMBIENT, PLAYLISTS }

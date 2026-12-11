@@ -11,10 +11,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import vai.berlioz.client.config.BerliozConfig;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
@@ -34,6 +32,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
     private static final int REFRESH_TICK_DELAY = 5;
 
     private static final int LINK_GAP = 2;
+    private static final int ICON_BOX = 10;
 
     private final ScaledLabel nameLabel;
     private final LinkButton linkButton;
@@ -64,7 +63,8 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         int textHeight = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * TEXT_SCALE);
         Component defaultName = Component.translatable("berlioz.player.defaultName");
 
-        int linkSize = textHeight;
+        int linkSize = ICON_BOX;
+        int iconY = PADDING + (textHeight - ICON_BOX) / 2;
         int nameX = PADDING + linkSize + LINK_GAP;
 
         if (style == BerliozConfig.Style.MINIMAL) {
@@ -72,7 +72,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
                     Position.of(this, PADDING, (height - linkSize) / 2), linkSize);
             this.addChild(this.linkButton);
 
-            int muteSize = textHeight;
+            int muteSize = ICON_BOX;
             int contentWidth = width - MINIMAL_SLIDER_W - PADDING * 3 - linkSize - LINK_GAP
                     - muteSize - LINK_GAP;
             this.nameLabel = new ScaledLabel(
@@ -94,10 +94,10 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             this.remainingLabel = null;
         } else {
             int contentWidth = width - VOLUME_WIDTH - PADDING * 3;
-            this.linkButton = new LinkButton(Position.of(this, PADDING, PADDING), linkSize);
+            this.linkButton = new LinkButton(Position.of(this, PADDING, iconY), linkSize);
             this.addChild(this.linkButton);
 
-            int muteSize = textHeight;
+            int muteSize = ICON_BOX;
             this.nameLabel = new ScaledLabel(
                     Position.of(this, nameX, PADDING),
                     contentWidth - linkSize - LINK_GAP - muteSize - LINK_GAP, textHeight, TEXT_SCALE,
@@ -105,7 +105,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             this.addChild(this.nameLabel);
 
             this.muteButton = new MuteButton(
-                    Position.of(this, PADDING + contentWidth - muteSize, PADDING), muteSize);
+                    Position.of(this, PADDING + contentWidth - muteSize, iconY), muteSize);
 
             int progressY = PADDING + textHeight + 4;
             int progressHeight = Math.max(2, height / 12);
@@ -186,7 +186,6 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
     }
 
     private static final class LinkButton extends AbstractSpruceWidget {
-        private static final Identifier ICON = Identifier.fromNamespaceAndPath("berlioz", "icon/link");
 
         LinkButton(Position position, int size) {
             super(position);
@@ -204,14 +203,11 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
 
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, ICON,
-                    this.getX(), this.getY(), this.getWidth(), this.getHeight());
+            GuiIcon.LINK.draw(g, this.getX(), this.getY(), this.getWidth(), this.getHeight());
         }
     }
 
     private static final class MuteButton extends AbstractSpruceWidget {
-        private static final Identifier ICON_ON = Identifier.fromNamespaceAndPath("berlioz", "icon/volume_up");
-        private static final Identifier ICON_OFF = Identifier.fromNamespaceAndPath("berlioz", "icon/volume_off");
 
         MuteButton(Position position, int size) {
             super(position);
@@ -228,9 +224,8 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
 
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
-            Identifier icon = ExternalMusicManager.getInstance().isMuted() ? ICON_OFF : ICON_ON;
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, icon,
-                    this.getX(), this.getY(), this.getWidth(), this.getHeight());
+            GuiIcon icon = ExternalMusicManager.getInstance().isMuted() ? GuiIcon.VOLUME_OFF : GuiIcon.VOLUME_UP;
+            icon.draw(g, this.getX(), this.getY(), this.getWidth(), this.getHeight());
         }
     }
 

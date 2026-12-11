@@ -9,28 +9,26 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.Identifier;
 
 final class SimpleListView extends AbstractSpruceWidget {
     private static final int INSET = 3;
     private static final int ENTRY_H = 22;
     private static final int ENTRY_GAP = 2;
     private static final int SCROLL_STEP = 12;
-    private static final int ICON_SIZE = 8;
+    private static final int ICON_H = 8;
 
     static final class Row {
         private final String label;
         private final String detail;
         private final boolean selected;
-        private final Identifier icon;
+        private final GuiIcon icon;
 
         Row(String label, String detail, boolean selected) {
             this(label, detail, selected, null);
         }
 
-        Row(String label, String detail, boolean selected, Identifier icon) {
+        Row(String label, String detail, boolean selected, GuiIcon icon) {
             this.label = label;
             this.detail = detail;
             this.selected = selected;
@@ -124,8 +122,8 @@ final class SimpleListView extends AbstractSpruceWidget {
             g.fill(ex, ey, ex + ew, ey + ENTRY_H, row.selected ? GuiStyle.ENTRY_CURRENT : GuiStyle.ENTRY_BG);
             int labelX = ex + 3;
             if (row.icon != null) {
-                g.blitSprite(RenderPipelines.GUI_TEXTURED, row.icon, labelX, ey + 2, ICON_SIZE, ICON_SIZE);
-                labelX += ICON_SIZE + 2;
+                row.icon.draw(g, labelX, ey + 2, row.icon.width(), ICON_H);
+                labelX += row.icon.width() + 2;
             }
             TextFit.draw(g, font, row.label, style, labelX, ey + 2, ex + ew - 3 - labelX, GuiStyle.TEXT_SCALE,
                     row.selected ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT, false, inList ? mx : -1, inList ? my : -1);

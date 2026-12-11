@@ -10,11 +10,9 @@ import dev.lambdaurora.spruceui.widget.text.SpruceTextFieldWidget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.FontDescription;
-import net.minecraft.resources.Identifier;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
 import vai.berlioz.client.music.loader.Playlist;
 
@@ -30,7 +28,6 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     private static final int PADDING = GuiStyle.PADDING;
     private static final int BTN_SIZE = 18;
     private static final int BTN_GAP = 3;
-    private static final int ICON_INSET = 4;
     private static final int ROW_GAP = 4;
     private static final int RADIUS_ROW_H = 16;
     private static final int RADIUS_FIELD_W = 26;
@@ -45,24 +42,6 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
 
     private static final FontDescription FONT_DESC = GuiStyle.FONT;
 
-    private interface Icon {
-        void draw(SpruceGuiGraphics g, int x, int y, int size, int color);
-    }
-
-    private static final Icon ICON_PREVIOUS = sprite("icon/previous");
-    private static final Icon ICON_PLAY = sprite("icon/play");
-    private static final Icon ICON_PAUSE = sprite("icon/pause");
-    private static final Icon ICON_STOP = sprite("icon/stop");
-    private static final Icon ICON_NEXT = sprite("icon/next");
-    private static final Icon ICON_REPEAT_ALL = sprite("icon/repeat");
-    private static final Icon ICON_REPEAT_ONE = sprite("icon/repeat_one");
-    private static final Icon ICON_RANDOM = sprite("icon/random");
-
-
-    private static Icon sprite(String path) {
-        Identifier id = Identifier.fromNamespaceAndPath("berlioz", path);
-        return (g, x, y, s, c) -> g.blitSprite(RenderPipelines.GUI_TEXTURED, id, x, y, s, s);
-    }
 
     public enum PlaybackState { PLAYING, PAUSED, STOPPED }
 
@@ -115,15 +94,15 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         int row1StartX = (WIDTH - (BTN_SIZE * 5 + BTN_GAP * 4)) / 2;
         int row1Y = PADDING;
         this.previousBtn = new ToggleButton(
-                Position.of(this, row1StartX, row1Y), BTN_SIZE, ICON_PREVIOUS);
+                Position.of(this, row1StartX, row1Y), BTN_SIZE, GuiIcon.PREVIOUS);
         this.playBtn = new ToggleButton(
-                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP), row1Y), BTN_SIZE, ICON_PLAY);
+                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP), row1Y), BTN_SIZE, GuiIcon.PLAY);
         this.pauseBtn = new ToggleButton(
-                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP) * 2, row1Y), BTN_SIZE, ICON_PAUSE);
+                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP) * 2, row1Y), BTN_SIZE, GuiIcon.PAUSE);
         this.stopBtn = new ToggleButton(
-                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP) * 3, row1Y), BTN_SIZE, ICON_STOP);
+                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP) * 3, row1Y), BTN_SIZE, GuiIcon.STOP);
         this.nextBtn = new ToggleButton(
-                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP) * 4, row1Y), BTN_SIZE, ICON_NEXT);
+                Position.of(this, row1StartX + (BTN_SIZE + BTN_GAP) * 4, row1Y), BTN_SIZE, GuiIcon.NEXT);
         this.previousBtn.onClick = () -> this.onPrevious.run();
         this.playBtn.onClick = () -> setPlaybackState(PlaybackState.PLAYING);
         this.pauseBtn.onClick = () -> setPlaybackState(PlaybackState.PAUSED);
@@ -139,11 +118,11 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         int row2StartX = (WIDTH - (BTN_SIZE * 3 + BTN_GAP * 2)) / 2;
         int row2Y = row1Y + BTN_SIZE + ROW_GAP;
         this.randomBtn = new ToggleButton(
-                Position.of(this, row2StartX, row2Y), BTN_SIZE, ICON_RANDOM);
+                Position.of(this, row2StartX, row2Y), BTN_SIZE, GuiIcon.RANDOM);
         this.repeatAllBtn = new ToggleButton(
-                Position.of(this, row2StartX + BTN_SIZE + BTN_GAP, row2Y), BTN_SIZE, ICON_REPEAT_ALL);
+                Position.of(this, row2StartX + BTN_SIZE + BTN_GAP, row2Y), BTN_SIZE, GuiIcon.REPEAT);
         this.repeatOneBtn = new ToggleButton(
-                Position.of(this, row2StartX + (BTN_SIZE + BTN_GAP) * 2, row2Y), BTN_SIZE, ICON_REPEAT_ONE);
+                Position.of(this, row2StartX + (BTN_SIZE + BTN_GAP) * 2, row2Y), BTN_SIZE, GuiIcon.REPEAT_ONE);
         this.randomBtn.onClick = () -> setRandom(!this.randomEnabled);
         this.repeatAllBtn.onClick = () -> setRepeatMode(
                 this.repeatMode == RepeatMode.ALL ? RepeatMode.OFF : RepeatMode.ALL);
@@ -326,11 +305,11 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     }
 
     private static final class ToggleButton extends AbstractSpruceWidget {
-        private final Icon icon;
+        private final GuiIcon icon;
         boolean checked = false;
         Runnable onClick = () -> { };
 
-        ToggleButton(Position position, int size, Icon icon) {
+        ToggleButton(Position position, int size, GuiIcon icon) {
             super(position);
             this.width = size;
             this.height = size;
@@ -359,9 +338,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             g.fill(x, y, x + 1, y + h, border);
             g.fill(x + w - 1, y, x + w, y + h, border);
 
-            // Tint offered to icons that opt in; the current sprite icons ignore it.
-            int color = this.checked ? GuiStyle.TEXT_DARK : GuiStyle.TEXT;
-            this.icon.draw(g, x + ICON_INSET, y + ICON_INSET, w - ICON_INSET * 2, color);
+            this.icon.draw(g, x, y, w, h);
         }
     }
 

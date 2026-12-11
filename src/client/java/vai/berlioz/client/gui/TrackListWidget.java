@@ -9,11 +9,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.Identifier;
 
 import java.util.function.IntConsumer;
 import vai.berlioz.client.music.loader.Playlist;
@@ -24,23 +22,16 @@ import vai.berlioz.client.music.loader.Playlist;
 final class TrackListWidget extends AbstractSpruceWidget {
     private static final int INSET = 3;
     private static final int ENTRY_H = 24;
+    private static final int ENTRY_H_WITH_PLAY = 29;
     private static final int ENTRY_GAP = 2;
-    private static final int BTN = 7;
+    private static final int BTN = 9;
     private static final int BTN_VGAP = 1;
     private static final int SCROLL_STEP = 12;
     private static final float TEXT_SCALE = GuiStyle.TEXT_SCALE;
     private static final FontDescription FONT_DESC = GuiStyle.FONT;
 
-    private static final Identifier ICON_MOVE_UP =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/move_up");
-    private static final Identifier ICON_MOVE_DOWN =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/move_down");
-    private static final Identifier ICON_REMOVE =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/remove");
-    private static final Identifier ICON_PLAY =
-            Identifier.fromNamespaceAndPath("berlioz", "icon/play");
-
     private final boolean withPlay;
+    private final int entryH;
     private Playlist playlist;
     private int currentIndex = -1;
     private boolean revealCurrent = false;
@@ -57,6 +48,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         this.width = w;
         this.height = h;
         this.withPlay = withPlay;
+        this.entryH = withPlay ? ENTRY_H_WITH_PLAY : ENTRY_H;
     }
 
     void setPlaylist(Playlist playlist) {
@@ -70,7 +62,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
     }
 
     private int rowStride() {
-        return ENTRY_H + ENTRY_GAP;
+        return this.entryH + ENTRY_GAP;
     }
 
     private void layoutBar() {
@@ -114,7 +106,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         if (rel < 0) return false;
         int index = rel / rowStride();
         int within = rel % rowStride();
-        if (index >= this.playlist.size() || within >= ENTRY_H) return false;
+        if (index >= this.playlist.size() || within >= this.entryH) return false;
         int leftX = this.getX() + INSET;
         int removeX = leftX + entryWidth() - BTN;
 
@@ -221,7 +213,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         if (this.renamingIndex >= 0 && (!this.isFocused() || this.renamingIndex >= n)) commitRename();
         if (this.revealCurrent && this.currentIndex < n) {
             this.revealCurrent = false;
-            this.bar.reveal(this.currentIndex * rowStride(), this.currentIndex * rowStride() + ENTRY_H);
+            this.bar.reveal(this.currentIndex * rowStride(), this.currentIndex * rowStride() + this.entryH);
         }
         this.bar.render(g);
         if (n == 0) return;
@@ -229,7 +221,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
         for (int i = 0; i < n; i++) {
             int entryY = y + INSET - this.bar.scroll() + i * rowStride();
-            if (entryY + ENTRY_H <= y || entryY >= y + h) continue;
+            if (entryY + this.entryH <= y || entryY >= y + h) continue;
             boolean inList = mx >= x && mx < x + w && my >= y && my < y + h;
             drawEntry(g, font, i, x + INSET, entryY, entryWidth(), inList ? mx : -1, inList ? my : -1);
         }
@@ -241,14 +233,14 @@ final class TrackListWidget extends AbstractSpruceWidget {
         if (music == null) return;
         boolean current = this.withPlay && index == this.currentIndex;
         int bg = current ? GuiStyle.ENTRY_CURRENT : GuiStyle.ENTRY_BG;
-        g.fill(ex, ey, ex + ew, ey + ENTRY_H, bg);
+        g.fill(ex, ey, ex + ew, ey + this.entryH, bg);
 
-        drawIconButton(g, ICON_MOVE_UP, ex, ey, mx, my);
+        drawIconButton(g, GuiIcon.MOVE_UP, ex, ey, mx, my);
         if (this.withPlay) {
-            drawIconButton(g, ICON_PLAY, ex, ey + (BTN + BTN_VGAP), mx, my);
-            drawIconButton(g, ICON_MOVE_DOWN, ex, ey + (BTN + BTN_VGAP) * 2, mx, my);
+            drawIconButton(g, GuiIcon.PLAY, ex, ey + (BTN + BTN_VGAP), mx, my);
+            drawIconButton(g, GuiIcon.MOVE_DOWN, ex, ey + (BTN + BTN_VGAP) * 2, mx, my);
         } else {
-            drawIconButton(g, ICON_MOVE_DOWN, ex, ey + (BTN + BTN_VGAP), mx, my);
+            drawIconButton(g, GuiIcon.MOVE_DOWN, ex, ey + (BTN + BTN_VGAP), mx, my);
         }
 
         int textX = ex + BTN + 3;
@@ -263,14 +255,14 @@ final class TrackListWidget extends AbstractSpruceWidget {
         Component dur = Component.literal(GuiStyle.formatDuration(music.duration()))
                 .withStyle(s -> s.withFont(FONT_DESC));
         g.pose().pushMatrix();
-        g.pose().translate(textX, ey + 13);
+        g.pose().translate(textX, ey + this.entryH - 11);
         g.pose().scale(TEXT_SCALE, TEXT_SCALE);
         g.text(font, dur, 0, 0, GuiStyle.TEXT_DIM, false);
         g.pose().popMatrix();
 
         int removeX = ex + ew - BTN;
         g.fill(removeX - 1, ey, ex + ew, ey + BTN + 1, bg);
-        drawIconButton(g, ICON_REMOVE, removeX, ey, mx, my);
+        drawIconButton(g, GuiIcon.REMOVE, removeX, ey, mx, my);
     }
 
     private void drawRenameField(SpruceGuiGraphics g, Font font, int x, int y, int w) {
@@ -292,10 +284,10 @@ final class TrackListWidget extends AbstractSpruceWidget {
         g.pose().popMatrix();
     }
 
-    private static void drawIconButton(SpruceGuiGraphics g, Identifier icon, int bx, int by, int mx, int my) {
+    private static void drawIconButton(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, int mx, int my) {
         boolean hovered = mx >= bx && mx < bx + BTN && my >= by && my < by + BTN;
         g.fill(bx, by, bx + BTN, by + BTN, hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG);
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, icon, bx, by, BTN, BTN);
+        icon.draw(g, bx, by, BTN, BTN);
     }
 
     private static void drawBorder(SpruceGuiGraphics g, int x, int y, int w, int h, int color) {
