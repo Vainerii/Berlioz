@@ -29,6 +29,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import vai.berlioz.client.music.loader.AmbientZoneData;
+import vai.berlioz.client.music.loader.AmbientZoneRef;
 import vai.berlioz.client.network.BerliozClientNetwork;
 import vai.berlioz.client.worldedit.WorldEditTracker;
 
@@ -45,6 +46,11 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             Identifier.fromNamespaceAndPath("berlioz", "icon/teleport");
     private static final Identifier ICON_EDIT =
             Identifier.fromNamespaceAndPath("berlioz", "icon/edit");
+    private static final Identifier ICON_UP =
+            Identifier.fromNamespaceAndPath("berlioz", "icon/move_up");
+    private static final Identifier ICON_DOWN =
+            Identifier.fromNamespaceAndPath("berlioz", "icon/move_down");
+    private static final int PRIORITY_MAX_ROWS = 4;
 
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
@@ -69,6 +75,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
 
     private final ZoneEditState state;
     private final int labelH;
+    private final int priorityRows;
     private final SpruceTextFieldWidget searchField;
     private SpruceTextFieldWidget urlField;
     private WideButton saveButton;
@@ -82,13 +89,23 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         this.addChild(new MenuHeader(Position.of(this, 0, 0), Component.translatable("berlioz.menu.ambient"),
                 (mx, my) -> this.onOpenMenu.open(mx, my)));
 
-        // Left, below menu header = search + zone list + new zone
+        // Left, below menu header = zone priority (in 2+ zones) + search + zone list + new zone
         int leftTop = MenuHeader.BELOW;
         this.addChild(new Panel(Position.of(this, 0, leftTop), GuiStyle.PANEL_WIDTH, height - leftTop));
-        this.searchField = field(GuiStyle.PADDING, leftTop + GuiStyle.PADDING, innerSide, GuiStyle.URL_FIELD_H,
+        this.priorityRows = MusicAmbientWidget.priorityRows(BerliozClientNetwork.getZonesHere().size());
+        int searchTop = leftTop + GuiStyle.PADDING;
+        if (this.priorityRows > 0) {
+            this.addChild(new ScaledLabel(Position.of(this, GuiStyle.PADDING, searchTop), innerSide, false,
+                    Component.translatable("berlioz.ambient.priority")));
+            int prioTop = searchTop + this.labelH + 2;
+            int prioH = PriorityListView.heightFor(this.priorityRows);
+            this.addChild(new PriorityListView(Position.of(this, GuiStyle.PADDING, prioTop), innerSide, prioH));
+            searchTop = prioTop + prioH + ROW_GAP * 2;
+        }
+        this.searchField = field(GuiStyle.PADDING, searchTop, innerSide, GuiStyle.URL_FIELD_H,
                 Component.translatable("berlioz.ambient.search"));
         this.searchField.setChangedListener(text -> this.onSearchChanged.accept(text));
-        int listTop = leftTop + GuiStyle.PADDING + GuiStyle.URL_FIELD_H + ROW_GAP;
+        int listTop = searchTop + GuiStyle.URL_FIELD_H + ROW_GAP;
         int listH = height - GuiStyle.PADDING - BTN_H - ROW_GAP - listTop;
         this.addChild(new ZoneListView(Position.of(this, GuiStyle.PADDING, listTop), innerSide, listH));
         this.addChild(new WideButton(
@@ -101,6 +118,15 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         } else {
             buildWelcome((width - CENTER_W) / 2);
         }
+    }
+
+    // Rows shown by the priority section for n zones at the player (0 = hidden)
+    static int priorityRows(int n) {
+        return n < 2 ? 0 : Math.min(n, PRIORITY_MAX_ROWS);
+    }
+
+    int priorityRows() {
+        return this.priorityRows;
     }
 
     public void setSearchText(String text) {
@@ -242,9 +268,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
     }
 
     private SpruceTextFieldWidget field(int x, int y, int w, int h, Component title, boolean placeholder) {
-        SpruceTextFieldWidget f = new SpruceTextFieldWidget(Position.of(this, x, y), w, h, title);
-        f.setRenderTextProvider((str, ignored) ->
-                Component.literal(str).withStyle(s -> s.withFont(GuiStyle.FONT)).getVisualOrderText());
+        SpruceTextFieldWidget f = new FontTextField(Position.of(this, x, y), w, h, title);
         this.addChild(f);
         if (placeholder) {
             this.addChild(new Placeholder(Position.of(this, x + 4, y + (h - this.labelH) / 2), w - 8, f, title));
@@ -666,6 +690,125 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             int iconSize = MINI_H - 2;
             g.blitSprite(RenderPipelines.GUI_TEXTURED, icon,
                     bx + (MINI_W - iconSize) / 2, by + 1, iconSize, iconSize);
+        }
+    }
+
+    private static final class PriorityListView extends AbstractSpruceWidget {
+        private static final int INSET = 2;
+        private static final int ROW_H = 13;
+        private static final int ROW_GAP = 1;
+        private static final int ARROW_W = 13;
+        private static final int ARROW_H = 11;
+        private static final int SCROLL_STEP = ROW_H + ROW_GAP;
+
+        private final ScrollBar bar = new ScrollBar();
+
+        PriorityListView(Position position, int w, int h) {
+            super(position);
+            this.width = w;
+            this.height = h;
+        }
+
+        static int heightFor(int rows) {
+            return INSET * 2 + rows * (ROW_H + ROW_GAP) - ROW_GAP;
+        }
+
+        private void layoutBar(int n) {
+            int contentH = Math.max(0, n * (ROW_H + ROW_GAP) - ROW_GAP);
+            this.bar.layout(this.getX() + this.getWidth() - 1 - ScrollBar.WIDTH, this.getY() + 1,
+                    this.getHeight() - 2, this.getHeight() - INSET * 2, contentH);
+        }
+
+        private int rowWidth() {
+            return this.getWidth() - INSET * 2 - ScrollBar.RESERVED;
+        }
+
+        @Override
+        protected boolean onMouseScroll(double mx, double my, double sx, double sy) {
+            layoutBar(BerliozClientNetwork.getZonesHere().size());
+            this.bar.wheel(sy, SCROLL_STEP);
+            return true;
+        }
+
+        @Override
+        protected boolean onMouseDrag(MouseButtonEvent event, double dx, double dy) {
+            layoutBar(BerliozClientNetwork.getZonesHere().size());
+            return this.bar.drag(event.y());
+        }
+
+        @Override
+        protected boolean onMouseRelease(MouseButtonEvent event) {
+            return this.bar.release();
+        }
+
+        @Override
+        protected boolean onMouseClick(MouseButtonEvent event, boolean dbl) {
+            List<AmbientZoneRef> zones = BerliozClientNetwork.getZonesHere();
+            layoutBar(zones.size());
+            if (this.bar.click(event.x(), event.y())) return true;
+            int rel = (int) event.y() - (this.getY() + INSET) + this.bar.scroll();
+            if (rel < 0) return false;
+            int index = rel / (ROW_H + ROW_GAP);
+            int within = rel % (ROW_H + ROW_GAP);
+            if (index >= zones.size() || within >= ROW_H) return false;
+            int downX = this.getX() + INSET + rowWidth() - ARROW_W - 1;
+            int upX = downX - ARROW_W - 1;
+            int mx = (int) event.x();
+            int target = -1;
+            if (mx >= upX && mx < upX + ARROW_W) target = index - 1;
+            if (mx >= downX && mx < downX + ARROW_W) target = index + 1;
+            if (target < 0 || target >= zones.size()) return false;
+            List<UUID> order = new ArrayList<>();
+            for (AmbientZoneRef z : zones) order.add(z.id());
+            order.set(target, zones.get(index).id());
+            order.set(index, zones.get(target).id());
+            BerliozClientNetwork.sendZonePriority(order);
+            return true;
+        }
+
+        @Override
+        protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
+            int x = this.getX();
+            int y = this.getY();
+            int w = this.getWidth();
+            int h = this.getHeight();
+            g.fill(x, y, x + w, y + h, GuiStyle.LIST_BG);
+            drawBorder(g, x, y, w, h, GuiStyle.LIST_BORDER);
+
+            List<AmbientZoneRef> zones = BerliozClientNetwork.getZonesHere();
+            layoutBar(zones.size());
+            this.bar.render(g);
+            Font font = Minecraft.getInstance().font;
+            boolean inList = mx >= x && mx < x + w && my >= y && my < y + h;
+            int hx = inList ? mx : -1;
+            int hy = inList ? my : -1;
+            g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+            for (int i = 0; i < zones.size(); i++) {
+                int ry = y + INSET - this.bar.scroll() + i * (ROW_H + ROW_GAP);
+                if (ry + ROW_H <= y || ry >= y + h) continue;
+                int rx = x + INSET;
+                int rw = rowWidth();
+                g.fill(rx, ry, rx + rw, ry + ROW_H, GuiStyle.ENTRY_BG);
+                int downX = rx + rw - ARROW_W - 1;
+                int upX = downX - ARROW_W - 1;
+                String name = zones.get(i).name().isEmpty() ? "?" : zones.get(i).name();
+                TextFit.draw(g, font, name, Style.EMPTY.withFont(GuiStyle.FONT), rx + 2, ry + 3, upX - rx - 4,
+                        GuiStyle.TEXT_SCALE, GuiStyle.TEXT, false, hx, hy);
+                arrow(g, ICON_UP, upX, ry + 1, i > 0, hx, hy);
+                arrow(g, ICON_DOWN, downX, ry + 1, i < zones.size() - 1, hx, hy);
+            }
+            g.disableScissor();
+        }
+
+        private static void arrow(SpruceGuiGraphics g, Identifier icon, int bx, int by, boolean enabled,
+                                  int mx, int my) {
+            boolean hovered = enabled && mx >= bx && mx < bx + ARROW_W && my >= by && my < by + ARROW_H;
+            g.fill(bx, by, bx + ARROW_W, by + ARROW_H,
+                    !enabled ? GuiStyle.PANEL_BG : (hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG));
+            drawBorder(g, bx, by, ARROW_W, ARROW_H, GuiStyle.BTN_BORDER);
+            int iconSize = ARROW_H - 2;
+            g.blitSprite(RenderPipelines.GUI_TEXTURED, icon, bx + (ARROW_W - iconSize) / 2, by + 1,
+                    iconSize, iconSize, enabled ? 0xffffffff : 0x59ffffff);
         }
     }
 }

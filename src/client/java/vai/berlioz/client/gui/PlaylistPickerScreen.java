@@ -60,11 +60,6 @@ final class PlaylistPickerScreen extends SpruceScreen {
         SimpleListView list = new SimpleListView(Position.of(panel, PADDING, listTop), inner, listH,
                 () -> this.browser.rows(this.selectedFolder, null));
         list.onClick = index -> {
-            if (this.browser.isUpRow(index)) {
-                this.browser.up();
-                this.selectedFolder = null;
-                return;
-            }
             SavedPlaylists.Item item = this.browser.at(index);
             if (item == null) return;
             if (item.isFolder()) {
@@ -74,6 +69,11 @@ final class PlaylistPickerScreen extends SpruceScreen {
             }
         };
         list.onDoubleClick = index -> {
+            if (this.browser.isUpRow(index)) {
+                this.browser.up();
+                this.selectedFolder = null;
+                return;
+            }
             SavedPlaylists.Item item = this.browser.at(index);
             if (item != null && item.isFolder()) {
                 this.browser.enter(item);

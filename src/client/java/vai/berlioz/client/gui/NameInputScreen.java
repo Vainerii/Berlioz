@@ -62,9 +62,7 @@ final class NameInputScreen extends SpruceScreen {
         int y = PADDING;
         panel.addChild(new Line(Position.of(panel, PADDING, y), inner, () -> this.title, GuiStyle.TEXT_ACCENT));
         y += lineH + GAP;
-        this.field = new SpruceTextFieldWidget(Position.of(panel, PADDING, y), inner, FIELD_H, this.title);
-        this.field.setRenderTextProvider((str, ignored) ->
-                Component.literal(str).withStyle(s -> s.withFont(GuiStyle.FONT)).getVisualOrderText());
+        this.field = new FontTextField(Position.of(panel, PADDING, y), inner, FIELD_H, this.title);
         this.field.setText(this.text);
         this.field.setChangedListener(s -> {
             this.text = s;

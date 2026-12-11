@@ -58,15 +58,15 @@ public class PlaylistsScreen extends SpruceScreen {
         SimpleListView list = new SimpleListView(Position.of(root, PADDING, listTop), innerSide,
                 actionsY - ROW_GAP - listTop, () -> this.browser.rows(this.selectedItem, this.selected));
         list.onClick = index -> {
+            SavedPlaylists.Item item = this.browser.at(index);
+            if (item != null && !item.equals(this.selectedItem)) select(item);
+        };
+        list.onDoubleClick = index -> {
             if (this.browser.isUpRow(index)) {
                 this.browser.up();
                 clearSelection();
                 return;
             }
-            SavedPlaylists.Item item = this.browser.at(index);
-            if (item != null && !item.equals(this.selectedItem)) select(item);
-        };
-        list.onDoubleClick = index -> {
             SavedPlaylists.Item item = this.browser.at(index);
             if (item != null && item.isFolder()) {
                 this.browser.enter(item);
@@ -115,10 +115,8 @@ public class PlaylistsScreen extends SpruceScreen {
         TrackListWidget tracks = new TrackListWidget(Position.of(root, cx + PADDING, y), inner, urlY - ROW_GAP - y, false);
         tracks.setPlaylist(this.selected);
         root.addChild(tracks);
-        SpruceTextFieldWidget url = new SpruceTextFieldWidget(Position.of(root, cx + PADDING, urlY), inner,
+        SpruceTextFieldWidget url = new FontTextField(Position.of(root, cx + PADDING, urlY), inner,
                 GuiStyle.URL_FIELD_H, Component.literal("URL"));
-        url.setRenderTextProvider((str, ignored) ->
-                Component.literal(str).withStyle(s -> s.withFont(GuiStyle.FONT)).getVisualOrderText());
         root.addChild(url);
         PlaylistEditor editor = new PlaylistEditor(this, () -> this.selected, PlaylistEditor.UNLIMITED,
                 "berlioz.playlists.clear.message", () -> { }, _ -> { });

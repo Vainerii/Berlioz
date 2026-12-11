@@ -21,7 +21,8 @@ public final class MessageType {
     public static final byte RESUME_ORDER = 0x11; // S->C empty
     public static final byte ZONE_LIST_REQUEST = 0x12; // C->S [int radius][UTF nameFilter?=""]
     // S->C [int count]{16B id, str name, 6 ints box, int n, str[] urls} then, optional, one alias block per
-    // zone in the same order: {int n, str[] aliases} ("" = no alias), aligned with that zone's urls
+    // zone in the same order: {int n, str[] aliases} ("" = no alias), aligned with that zone's urls,
+    // then, optional, [int n]{16B id, str name} the zones containing the player, highest priority first
     public static final byte ZONE_LIST = 0x13;
     // C->S [byte hasId][16B id(?)][str name][6 ints box][int n][str[] urls] then, optional,
     // [int n][str[] aliases] aligned with urls ("" = no alias)
@@ -32,6 +33,8 @@ public final class MessageType {
     public static final byte ASK_NEXT = 0x17;
     // S->C [UTF url] to the DJ: the broadcast of url reached its end, advance the playlist
     public static final byte SOURCE_ENDED = 0x18;
+    // C->S [int n]{16B id} zones ordered from highest to lowest priority
+    public static final byte ZONE_PRIORITY = 0x19;
 
     private MessageType() {}
 }

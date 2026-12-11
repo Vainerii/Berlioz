@@ -77,16 +77,26 @@ final class PlaylistBrowser {
         for (SavedPlaylists.Item item : this.items) {
             boolean isSelected = item.equals(selected);
             if (item.isFolder()) {
-                out.add(new SimpleListView.Row(item.name(),
-                        Component.translatable("berlioz.playlists.folder.items", item.count()).getString(),
-                        isSelected, FOLDER_ICON));
+                out.add(new SimpleListView.Row(item.name(), PlaylistBrowser.folderDetail(item), isSelected, FOLDER_ICON));
             } else {
                 int count = isSelected && selectedPlaylist != null ? selectedPlaylist.size() : item.count();
-                out.add(new SimpleListView.Row(item.name(),
-                        Component.translatable("berlioz.ambient.tracks", count).getString(), isSelected));
+                String detail = count == 0 ? Component.translatable("berlioz.playlists.empty").getString()
+                        : Component.translatable("berlioz.ambient.tracks", count).getString();
+                out.add(new SimpleListView.Row(item.name(), detail, isSelected));
             }
         }
         return out;
+    }
+
+    private static String folderDetail(SavedPlaylists.Item folder) {
+        List<String> parts = new ArrayList<>();
+        if (folder.count() > 0) {
+            parts.add(Component.translatable("berlioz.playlists.folder.playlists", folder.count()).getString());
+        }
+        if (folder.subFolders() > 0) {
+            parts.add(Component.translatable("berlioz.playlists.folder.folders", folder.subFolders()).getString());
+        }
+        return parts.isEmpty() ? Component.translatable("berlioz.playlists.empty").getString() : String.join(", ", parts);
     }
 
     static final class PathLine extends AbstractSpruceWidget {

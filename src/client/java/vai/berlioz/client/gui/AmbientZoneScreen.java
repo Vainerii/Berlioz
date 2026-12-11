@@ -75,6 +75,10 @@ public class AmbientZoneScreen extends SpruceScreen {
             this.tickCounter = 0;
             requestZones();
         }
+        if (this.widget != null && this.widget.priorityRows()
+                != MusicAmbientWidget.priorityRows(BerliozClientNetwork.getZonesHere().size())) {
+            this.rebuildWidgets();
+        }
         if (++this.tickCounter >= REFRESH_TICKS) {
             this.tickCounter = 0;
             requestZones();

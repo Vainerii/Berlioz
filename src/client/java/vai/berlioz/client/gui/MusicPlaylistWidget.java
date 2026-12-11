@@ -201,11 +201,9 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.playlistView.onPlay = index -> this.onPlayTrack.accept(index);
         this.addChild(this.playlistView);
 
-        this.urlField = new SpruceTextFieldWidget(
+        this.urlField = new FontTextField(
                 Position.of(this, PADDING, urlFieldY),
                 WIDTH - PADDING * 2, URL_FIELD_H, Component.literal("URL"));
-        this.urlField.setRenderTextProvider((str, ignored) ->
-                Component.literal(str).withStyle(s -> s.withFont(FONT_DESC)).getVisualOrderText());
         this.addChild(this.urlField);
 
         EditorRow.add(this, PADDING, addBtnY, WIDTH - PADDING * 2, ADD_BTN_H, this::submitUrl,
@@ -219,7 +217,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.addChild(new ScaledLabel(Position.of(this, x, labelY), labelW, label));
 
         int fieldX = x + labelW;
-        SpruceTextFieldWidget field = new SpruceTextFieldWidget(
+        SpruceTextFieldWidget field = new FontTextField(
                 Position.of(this, fieldX, y), RADIUS_FIELD_W, RADIUS_ROW_H, label);
         field.setText(initial);
         field.setTextPredicate(filter);
@@ -229,10 +227,6 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
                 onValidText.accept(s);
             } catch (NumberFormatException ignored) { }
         });
-        field.setRenderTextProvider((str, ignored) ->
-                Component.literal(str)
-                        .withStyle(s -> s.withFont(FONT_DESC))
-                        .getVisualOrderText());
         this.addChild(field);
 
         int spinX = fieldX + RADIUS_FIELD_W;

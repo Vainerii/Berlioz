@@ -43,12 +43,14 @@ public final class SavedPlaylists {
         private final String name;
         private final boolean folder;
         private final int count;
+        private final int subFolders;
 
-        Item(Path path, String name, boolean folder, int count) {
+        Item(Path path, String name, boolean folder, int count, int subFolders) {
             this.path = path;
             this.name = name;
             this.folder = folder;
             this.count = count;
+            this.subFolders = subFolders;
         }
 
         public String name() {
@@ -61,6 +63,10 @@ public final class SavedPlaylists {
 
         public int count() {
             return count;
+        }
+
+        public int subFolders() {
+            return subFolders;
         }
 
         @Override
@@ -77,7 +83,7 @@ public final class SavedPlaylists {
     private SavedPlaylists() {}
 
     public static Item root() {
-        return new Item(SavedPlaylists.dir(), "", true, 0);
+        return new Item(SavedPlaylists.dir(), "", true, 0, 0);
     }
 
     public static List<Item> children(Item folder) {
@@ -86,10 +92,13 @@ public final class SavedPlaylists {
         for (Path p : SavedPlaylists.list(folder.path)) {
             if (Files.isDirectory(p)) {
                 FolderMeta meta = SavedPlaylists.readMeta(p);
-                if (meta != null) folders.add(new Item(p, meta.name, true, SavedPlaylists.countChildren(p)));
+                if (meta != null) {
+                    int[] n = SavedPlaylists.countChildren(p);
+                    folders.add(new Item(p, meta.name, true, n[0], n[1]));
+                }
             } else if (p.getFileName().toString().endsWith(EXT) && !p.getFileName().toString().equals(FOLDER_META)) {
                 Stored stored = SavedPlaylists.read(p);
-                if (stored != null) playlists.add(new Item(p, stored.name, false, stored.tracks.size()));
+                if (stored != null) playlists.add(new Item(p, stored.name, false, stored.tracks.size(), 0));
             }
         }
         Comparator<Item> byName = (a, b) -> a.name.compareToIgnoreCase(b.name);
@@ -109,7 +118,7 @@ public final class SavedPlaylists {
     public static Item createPlaylist(Item folder, String name, Playlist playlist) {
         Path p = folder.path.resolve(UUID.randomUUID() + EXT);
         SavedPlaylists.write(p, SavedPlaylists.toStored(name, playlist));
-        return new Item(p, name, false, playlist.size());
+        return new Item(p, name, false, playlist.size(), 0);
     }
 
     public static Item createFolder(Item folder, String name) {
@@ -117,7 +126,7 @@ public final class SavedPlaylists {
         FolderMeta meta = new FolderMeta();
         meta.name = name;
         SavedPlaylists.writeJson(p.resolve(FOLDER_META), meta, name);
-        return new Item(p, name, true, 0);
+        return new Item(p, name, true, 0, 0);
     }
 
     public static Playlist load(Item item) {
@@ -150,7 +159,7 @@ public final class SavedPlaylists {
     }
 
     public static Item duplicate(Item playlist, String name) {
-        Item folder = new Item(playlist.path.getParent(), "", true, 0);
+        Item folder = new Item(playlist.path.getParent(), "", true, 0, 0);
         return SavedPlaylists.createPlaylist(folder, name, SavedPlaylists.load(playlist));
     }
 
@@ -203,10 +212,15 @@ public final class SavedPlaylists {
         return stored;
     }
 
-    private static int countChildren(Path dir) {
-        int n = 0;
+    private static int[] countChildren(Path dir) {
+        int[] n = {0, 0};
         for (Path p : SavedPlaylists.list(dir)) {
-            if (!p.getFileName().toString().equals(FOLDER_META)) n++;
+            String file = p.getFileName().toString();
+            if (Files.isDirectory(p)) {
+                if (Files.exists(p.resolve(FOLDER_META))) n[1]++;
+            } else if (file.endsWith(EXT) && !file.equals(FOLDER_META)) {
+                n[0]++;
+            }
         }
         return n;
     }

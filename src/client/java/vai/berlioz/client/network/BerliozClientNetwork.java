@@ -19,6 +19,7 @@ import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vai.berlioz.client.music.loader.AmbientZoneData;
+import vai.berlioz.client.music.loader.AmbientZoneRef;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
 import vai.berlioz.client.music.loader.MusicChannel;
 import vai.berlioz.client.music.loader.PlaylistPlayer;
@@ -34,6 +35,7 @@ public final class BerliozClientNetwork {
     private static volatile boolean ambientPermission = false;
 
     private static volatile List<AmbientZoneData> ambientZones = List.of();
+    private static volatile List<AmbientZoneRef> zonesHere = List.of();
     private static Runnable onZoneListUpdated = () -> { };
 
     public interface Handler {
@@ -150,7 +152,9 @@ public final class BerliozClientNetwork {
         registerReceiver(MessageType.RESUME_ORDER, (_, _) ->
                 ExternalMusicManager.getInstance().unpause());
         registerReceiver(MessageType.ZONE_LIST, (_, body) -> {
-            ambientZones = decodeZoneList(body);
+            List<AmbientZoneRef> here = new ArrayList<>();
+            ambientZones = decodeZoneList(body, here);
+            zonesHere = List.copyOf(here);
             onZoneListUpdated.run();
         });
 
@@ -276,6 +280,20 @@ public final class BerliozClientNetwork {
         return true;
     }
 
+    public static void sendZonePriority(List<UUID> topToBottom) {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(baos)) {
+            out.writeInt(topToBottom.size());
+            for (UUID id : topToBottom) {
+                out.writeLong(id.getMostSignificantBits());
+                out.writeLong(id.getLeastSignificantBits());
+            }
+        } catch (IOException e) {
+            return;
+        }
+        send(MessageType.ZONE_PRIORITY, baos.toByteArray());
+    }
+
     public static void deleteZone(UUID id) {
         send(MessageType.ZONE_DELETE, uuidBody(id));
     }
@@ -290,11 +308,15 @@ public final class BerliozClientNetwork {
         return ambientZones;
     }
 
+    public static List<AmbientZoneRef> getZonesHere() {
+        return zonesHere;
+    }
+
     public static void setZoneListListener(Runnable listener) {
         onZoneListUpdated = (listener != null) ? listener : () -> { };
     }
 
-    private static List<AmbientZoneData> decodeZoneList(byte[] body) {
+    private static List<AmbientZoneData> decodeZoneList(byte[] body, List<AmbientZoneRef> here) {
         List<AmbientZoneData> out = new ArrayList<>();
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(body))) {
             int count = in.readInt();
@@ -321,6 +343,12 @@ public final class BerliozClientNetwork {
                     aliases.add(in.readUTF());
                 }
                 out.set(i, out.get(i).withAliases(aliases));
+            }
+            if (in.available() > 0) {
+                int n = in.readInt();
+                for (int i = 0; i < n; i++) {
+                    here.add(new AmbientZoneRef(new UUID(in.readLong(), in.readLong()), in.readUTF()));
+                }
             }
         } catch (IOException e) {
             LOGGER.warn("Invalid packet");
