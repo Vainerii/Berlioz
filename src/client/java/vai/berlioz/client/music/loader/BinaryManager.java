@@ -18,13 +18,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Manages the yt-dlp and ffmpeg binaries in {@code <config>/berlioz/bin}: downloads them on demand, verifies every
- * download against a SHA-256 checksum, and refreshes yt-dlp daily.
+ * Manages the yt-dlp, ffmpeg and Deno binaries in {@code <config>/berlioz/bin}: downloads them on demand, verifies
+ * every download against a SHA-256 checksum, and refreshes yt-dlp daily. Deno is the JavaScript runtime yt-dlp
+ * uses to solve YouTube's challenges; it is optional (yt-dlp runs without it, with fewer YouTube formats).
  * <p>
  * Security-critical class: parts of it were reviewed and improved with AI assistance (then double-checked).
  * The macOS code paths were generated and have not been tested on a real macOS machine.
@@ -41,6 +44,22 @@ public class BinaryManager {
     private static final long UPDATE_INTERVAL_MS = 86400000L;
     /** File storing the epoch-millisecond timestamp of the last successful yt-dlp refresh. */
     private static final Path UPDATE_STAMP = BIN_DIR.resolve("yt-dlp-last-update.txt");
+
+    /** Name of the yt-dlp release asset installed, so a change of asset (Linux zip build to standalone) re-downloads. */
+    private static final Path YTDLP_ASSET_FILE = BIN_DIR.resolve("yt-dlp-asset.txt");
+
+    /** Pinned Deno version; bump it together with {@link #DENO_SHA256}. */
+    private static final String DENO_VERSION = "2.9.9";
+    private static final String DENO_BASE = "https://github.com/denoland/deno/releases/download/v" + DENO_VERSION + "/";
+    /** SHA-256 of {@code deno-<target>.zip} for each supported target of {@link #DENO_VERSION}. */
+    private static final Map<String, String> DENO_SHA256 = Map.of(
+            "x86_64-pc-windows-msvc", "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade",
+            "x86_64-unknown-linux-gnu", "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909",
+            "aarch64-unknown-linux-gnu", "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1",
+            "x86_64-apple-darwin", "a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb",
+            "aarch64-apple-darwin", "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f");
+    /** Version of the Deno installed, so a bump of {@link #DENO_VERSION} re-downloads. */
+    private static final Path DENO_VERSION_FILE = BIN_DIR.resolve("deno-version.txt");
 
     /** Base URL of the latest yt-dlp release assets (binaries and SHA2-256SUMS). */
     private static final String YTDLP_BASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
@@ -82,9 +101,15 @@ public class BinaryManager {
     private static volatile Path ytdlpPath;
     /** Resolved ffmpeg executable, or null until {@link #ensureReady()} has run. */
     private static volatile Path ffmpegPath;
+    /** Resolved Deno executable, or null when unavailable (not installed yet, unsupported platform or failed). */
+    private static volatile Path denoPath;
+    /** True after a failed Deno install in this session: not retried until {@link #forceReload()}. */
+    private static volatile boolean denoFailed = false;
 
     /** Normalized OS name: {@code "windows"}, {@code "macos"} or {@code "linux"}. */
     private static final String OS = BinaryManager.getOs();
+    /** Normalized CPU architecture: {@code "x86_64"}, {@code "aarch64"}, or the raw {@code os.arch} otherwise. */
+    private static final String ARCH = BinaryManager.getArch();
 
     /**
      * Ensures yt-dlp and ffmpeg are present, downloading any missing one, then triggers the daily yt-dlp refresh.
@@ -97,7 +122,28 @@ public class BinaryManager {
         Files.createDirectories(BIN_DIR);
         if (!BinaryManager.isValid(ytdlpPath)) ytdlpPath = BinaryManager.fetchYtdlp();
         if (!BinaryManager.isValid(ffmpegPath)) ffmpegPath = BinaryManager.fetchFfmpeg();
+        if (!BinaryManager.isValid(denoPath) && !denoFailed) {
+            try {
+                denoPath = BinaryManager.fetchDeno();
+            } catch (Exception e) {
+                denoFailed = true;
+                System.getLogger("Berlioz/Binary").log(System.Logger.Level.WARNING,
+                    "Deno unavailable (" + e + "): yt-dlp runs without a JavaScript runtime.");
+            }
+        }
         BinaryManager.scheduleYtdlpUpdate(ytdlpPath);
+    }
+
+    /** Returns the Deno executable, or null when unavailable. */
+    public static Path getDeno() { return denoPath; }
+
+    /**
+     * Returns the yt-dlp arguments selecting the mod's Deno as JavaScript runtime (so a Deno on the PATH is never
+     * used), or an empty list when Deno is unavailable. To insert right after the yt-dlp executable.
+     */
+    public static List<String> ytdlpRuntimeArgs() {
+        Path deno = denoPath;
+        return deno == null ? List.of() : List.of("--js-runtimes", "deno:" + deno);
     }
 
     /** Returns the yt-dlp executable, or null if {@link #ensureReady()} has not completed yet. */
@@ -112,16 +158,21 @@ public class BinaryManager {
     public static synchronized void forceReload() throws Exception {
         Files.deleteIfExists(BIN_DIR.resolve(OS.equals("windows") ? "yt-dlp.exe" : "yt-dlp"));
         Files.deleteIfExists(BIN_DIR.resolve(OS.equals("windows") ? "ffmpeg.exe" : "ffmpeg"));
+        Files.deleteIfExists(BIN_DIR.resolve(OS.equals("windows") ? "deno.exe" : "deno"));
         Files.deleteIfExists(UPDATE_STAMP);
+        Files.deleteIfExists(YTDLP_ASSET_FILE);
+        Files.deleteIfExists(DENO_VERSION_FILE);
         ytdlpPath = null;
         ffmpegPath = null;
+        denoPath = null;
+        denoFailed = false;
         ensureReady();
     }
 
     /** Returns the yt-dlp binary, downloading and verifying it first if it is missing or empty. */
     private static Path fetchYtdlp() throws Exception {
         Path dest = BIN_DIR.resolve(OS.equals("windows") ? "yt-dlp.exe" : "yt-dlp");
-        if (BinaryManager.isValid(dest)) return dest;
+        if (BinaryManager.isValid(dest) && BinaryManager.ytdlpAssetName().equals(BinaryManager.installedYtdlpAsset())) return dest;
         BinaryManager.downloadVerifiedYtdlp(dest);
         BinaryManager.makeExecutable(dest);
         if (OS.equals("macos"))
@@ -134,8 +185,24 @@ public class BinaryManager {
         return switch (OS) {
             case "windows" -> "yt-dlp.exe";
             case "macos" -> "yt-dlp_macos";
-            default -> "yt-dlp";
+            default -> switch (ARCH) {
+                // Standalone builds bundle Python and yt-dlp-ejs (JS challenge scripts run by Deno)
+                case "x86_64" -> "yt-dlp_linux";
+                case "aarch64" -> "yt-dlp_linux_aarch64";
+                default -> "yt-dlp";
+            };
         };
+    }
+
+    /**
+     * Returns the yt-dlp asset recorded as installed. Installs older than the record had the asset the mod used
+     * then: the same as now except on Linux, where it was the zipimport build {@code yt-dlp}.
+     */
+    private static String installedYtdlpAsset() {
+        try {
+            if (Files.exists(YTDLP_ASSET_FILE)) return Files.readString(YTDLP_ASSET_FILE).trim();
+        } catch (IOException ignored) { }
+        return OS.equals("linux") ? "yt-dlp" : BinaryManager.ytdlpAssetName();
     }
 
     /**
@@ -153,8 +220,58 @@ public class BinaryManager {
             String expected = BinaryManager.fetchExpectedHash(YTDLP_BASE + "SHA2-256SUMS", filename);
             BinaryManager.verifySha256(tmp, expected);
             Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING);
+            Files.writeString(YTDLP_ASSET_FILE, filename);
         } finally {
             Files.deleteIfExists(tmp);
+        }
+    }
+
+    /**
+     * Returns the Deno executable, downloading the pinned {@link #DENO_VERSION} first if it is missing or another
+     * version: the zip is verified against {@link #DENO_SHA256} before extraction.
+     *
+     * @return null on a platform without a Deno build
+     * @throws SecurityException if the checksum does not match
+     */
+    private static Path fetchDeno() throws Exception {
+        String target = BinaryManager.denoTarget();
+        if (target == null) return null;
+        Path dest = BIN_DIR.resolve(OS.equals("windows") ? "deno.exe" : "deno");
+        if (BinaryManager.isValid(dest) && DENO_VERSION.equals(BinaryManager.installedDenoVersion())) return dest;
+
+        Path tmp = BIN_DIR.resolve("deno-dl.tmp");
+        Files.deleteIfExists(tmp);
+        try {
+            BinaryManager.download(DENO_BASE + "deno-" + target + ".zip", tmp);
+            BinaryManager.verifySha256(tmp, DENO_SHA256.get(target));
+            BinaryManager.extractZipEntry(tmp, OS.equals("windows") ? "deno.exe" : "deno", dest);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        BinaryManager.makeExecutable(dest);
+        if (OS.equals("macos")) BinaryManager.removeQuarantine(dest);
+        Files.writeString(DENO_VERSION_FILE, DENO_VERSION);
+        return dest;
+    }
+
+    /** Returns the Deno release target of this platform, or null if Deno publishes no build for it. */
+    private static String denoTarget() {
+        return switch (OS + "/" + ARCH) {
+            case "windows/x86_64" -> "x86_64-pc-windows-msvc";
+            case "linux/x86_64" -> "x86_64-unknown-linux-gnu";
+            case "linux/aarch64" -> "aarch64-unknown-linux-gnu";
+            case "macos/x86_64" -> "x86_64-apple-darwin";
+            case "macos/aarch64" -> "aarch64-apple-darwin";
+            default -> null;
+        };
+    }
+
+    /** Returns the installed Deno version from its record, or an empty string when unknown. */
+    private static String installedDenoVersion() {
+        try {
+            return Files.exists(DENO_VERSION_FILE) ? Files.readString(DENO_VERSION_FILE).trim() : "";
+        } catch (IOException e) {
+            return "";
         }
     }
 
@@ -447,6 +564,13 @@ public class BinaryManager {
     private static boolean isValid(Path p) {
         try { return p != null && Files.exists(p) && Files.size(p) > 0; }
         catch (IOException e) { return false; }
+    }
+
+    private static String getArch() {
+        String a = System.getProperty("os.arch").toLowerCase();
+        if (a.equals("amd64") || a.equals("x86_64")) return "x86_64";
+        if (a.equals("aarch64") || a.equals("arm64")) return "aarch64";
+        return a;
     }
 
     private static String getOs() {

@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -46,6 +47,12 @@ public final class BerliozClientNetwork {
     private static volatile boolean ambientPermission = false;
     /** Whether the server advertised the PLAYBACK_STARTED feature bit in PERMISSION (old servers do not). */
     private static volatile boolean serverKnowsPlaybackStarted = false;
+    /** Whether the server advertised the SYNC feature bit in PERMISSION: listeners then hold their start for it. */
+    private static volatile boolean serverKnowsSync = false;
+    /** Track whose SYNC_REQUEST is awaiting an answer, null when none. */
+    private static String syncUrl = null;
+    /** Epoch ms at which the pending SYNC_REQUEST was sent, to measure the round trip. */
+    private static long syncSentAtMs = 0L;
 
     /** Last zone list received from the server (ZONE_LIST); empty until then. */
     private static volatile List<AmbientZoneData> ambientZones = List.of();
@@ -102,6 +109,8 @@ public final class BerliozClientNetwork {
             playlistPermission = false;
             ambientPermission = false;
             serverKnowsPlaybackStarted = false;
+            serverKnowsSync = false;
+            syncUrl = null;
             ServerTrustManager.resetSession();
             if (ClientPlayNetworking.canSend(BerliozPayload.TYPE)) {
                 LOGGER.info("Berlioz_Server detected, performing handshake");
@@ -124,6 +133,7 @@ public final class BerliozClientNetwork {
             ambientPermission = body.length > 1 && body[1] != 0;
             int features = body.length > 2 ? body[2] : 0;
             serverKnowsPlaybackStarted = (features & MessageType.FEATURE_PLAYBACK_STARTED) != 0;
+            serverKnowsSync = (features & MessageType.FEATURE_SYNC) != 0;
             LOGGER.info("Server permissions: playlist={}, ambient={}",
                     playlistPermission, ambientPermission);
         });
@@ -163,8 +173,42 @@ public final class BerliozClientNetwork {
             }
             LOGGER.info("Broadcast play order: {} @ {}s (paused={}, bus={}, fade={})", url, offset, paused, bus, fade);
             ExternalMusicManager mgr = ExternalMusicManager.getInstance();
-            mgr.loadAt(url, offset, bus, fade, title, err -> LOGGER.warn("Failed broadcast track {}: {}", url, err));
+            Consumer<String> onError = err -> LOGGER.warn("Failed broadcast track {}: {}", url, err);
+            // A listener of a running broadcast holds its start and asks the server where the timeline is once
+            // ready (resolution and stream opening take seconds). Ambient tracks start at 0 for each player and
+            // the DJ is the timeline reference, so none wait
+            boolean holdStart = serverKnowsSync && !paused && bus != MusicChannel.Bus.AMBIENT
+                    && !PlaylistPlayer.get().isBroadcasting(url);
+            if (holdStart) {
+                mgr.loadHeldAt(url, offset, bus, fade, title, onError);
+            } else {
+                mgr.loadAt(url, offset, bus, fade, title, onError);
+            }
             if (paused) mgr.pause();
+        });
+        registerReceiver(MessageType.SYNC_POSITION, (_, body) -> {
+            String url;
+            float position;
+            boolean paused;
+            int heldMs;
+            try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(body))) {
+                url = in.readUTF();
+                position = in.readFloat();
+                paused = in.readBoolean();
+                heldMs = in.readInt();
+            } catch (IOException e) {
+                LOGGER.warn("Invalid sync position packet");
+                return;
+            }
+            ExternalMusicManager mgr = ExternalMusicManager.getInstance();
+            if (!url.equals(syncUrl) || !url.equals(mgr.getTrackUrl())) return;
+            syncUrl = null;
+            if (position < 0f || !Float.isFinite(position)) {
+                mgr.releaseStart(Float.NaN);
+                return;
+            }
+            long transitMs = Math.max(0L, System.currentTimeMillis() - syncSentAtMs - Math.max(0, heldMs));
+            mgr.releaseStart(paused ? position : position + transitMs / 2000f);
         });
         registerReceiver(MessageType.STOP_ORDER, (_, body) -> {
             float fade = MusicChannel.FADE_CLIENT_DEFAULT;
@@ -202,6 +246,7 @@ public final class BerliozClientNetwork {
         player.onSeek = seconds -> broadcastSeek(seconds, player.getFade());
         player.onListenerTrackEnded = BerliozClientNetwork::askNext;
         ExternalMusicManager.getInstance().onTrackStarted = BerliozClientNetwork::reportPlaybackStarted;
+        ExternalMusicManager.getInstance().onReadyToStart = BerliozClientNetwork::requestSync;
         player.onUpcoming = urls -> {
             int radius = player.getRadius();
             for (String u : urls) {
@@ -282,6 +327,28 @@ public final class BerliozClientNetwork {
             return;
         }
         send(MessageType.PLAYBACK_STARTED, baos.toByteArray());
+    }
+
+    /**
+     * Sends SYNC_REQUEST for the track, the answer (SYNC_POSITION) releases it at the tl position.
+     */
+    private static void requestSync() {
+        ExternalMusicManager mgr = ExternalMusicManager.getInstance();
+        String url = mgr.getTrackUrl();
+        if (!serverKnowsSync || url == null || url.isEmpty()) {
+            mgr.releaseStart(Float.NaN);
+            return;
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(baos)) {
+            out.writeUTF(url);
+        } catch (IOException e) {
+            mgr.releaseStart(Float.NaN);
+            return;
+        }
+        syncUrl = url;
+        syncSentAtMs = System.currentTimeMillis();
+        send(MessageType.SYNC_REQUEST, baos.toByteArray());
     }
 
     public static void broadcastPause() {

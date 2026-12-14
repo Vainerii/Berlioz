@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -31,6 +32,14 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
     static final int CHUNK_SIZE = 4096;
     /** Number of OpenAL buffers cycled through the source queue. */
     private static final int NB_BUFFERS = 8;
+    /** Decoded chunks needed before a held start reports ready (about 0.37 s of audio). */
+    private static final int READY_CHUNKS = 16;
+    /** Longest wait in ms for {@link #releaseStart(float)} before a held start plays uncorrected. */
+    private static final long HOLD_TIMEOUT_MS = 7000L;
+    /** Start corrections smaller than this, in seconds, are ignored. */
+    private static final float MIN_CORRECTION_S = 0.05f;
+    /** Start corrections larger than this, in seconds, use a real seek instead of skipping or delaying. */
+    private static final float MAX_SOFT_CORRECTION_S = 15f;
 
     /** Receives a decode error message, called from {@link #tick()} on the client thread. */
     protected final Consumer<String> onError;
@@ -73,6 +82,19 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
     private volatile Runnable onStarted = () -> { };
     /** True once {@link #onStarted} has been run for the current playback run. */
     private boolean startReported = false;
+    /** Set by {@link #setStartGate(boolean)}; consumed by the next {@link #play()}. */
+    private volatile boolean startGateRequested = false;
+    /** True while a held start waits for {@link #releaseStart(float)}: audio is decoded but not played. */
+    private boolean holding = false;
+    /** True once {@link #onReadyToStart} has been run for the current held start. */
+    private boolean readyReported = false;
+    /** Epoch ms at which the held start became ready. */
+    private long holdSinceMs = 0L;
+    /** Sample frames still to drop from the decoded audio before playing (start correction when behind). */
+    private long pendingSkipFrames = 0L;
+    /** Epoch ms before which the source must not start (start correction when ahead); 0 for none. */
+    private long startNotBeforeMs = 0L;
+    private volatile Runnable onReadyToStart = () -> { };
 
     protected OpenALStreamPlayer(Consumer<String> onError) {
         this.onError = onError;
@@ -99,6 +121,11 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         processedSamples = 0;
         samplesInQueue = 0;
         startReported = false;
+        holding = startGateRequested;
+        startGateRequested = false;
+        readyReported = false;
+        pendingSkipFrames = 0L;
+        startNotBeforeMs = 0L;
 
         decodeThread = new Thread(() -> {
             try {
@@ -164,9 +191,23 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
             freeBuffers.offer(buf);
         }
 
+        if (holding && holdStart()) {
+            AL10.alSourcef(alSource, AL10.AL_GAIN, volume);
+            return;
+        }
+
         while (!freeBuffers.isEmpty()) {
             byte[] pcm = pcmQueue.poll();
             if (pcm == null) break;
+            if (pendingSkipFrames > 0) {
+                long frames = pcm.length / 4L;
+                if (frames <= pendingSkipFrames) {
+                    pendingSkipFrames -= frames;
+                    continue;
+                }
+                pcm = Arrays.copyOfRange(pcm, (int) (pendingSkipFrames * 4L), pcm.length);
+                pendingSkipFrames = 0L;
+            }
             int buf = freeBuffers.remove();
             ByteBuffer bb = BufferUtils.createByteBuffer(pcm.length);
             bb.put(pcm).flip();
@@ -180,19 +221,39 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         int state = AL10.alGetSourcei(alSource, AL10.AL_SOURCE_STATE);
         if (state != AL10.AL_PLAYING) {
             int queued = AL10.alGetSourcei(alSource, AL10.AL_BUFFERS_QUEUED);
-            if (paused) { } else if (queued > 0) {
+            if (paused) { } else if (queued > 0 && System.currentTimeMillis() >= startNotBeforeMs) {
                 AL10.alSourcePlay(alSource);
                 if (!startReported) {
                     startReported = true;
                     onStarted.run();
                 }
-            } else if (decodeFinished.get() && pcmQueue.isEmpty()) {
+            } else if (queued == 0 && decodeFinished.get() && pcmQueue.isEmpty()) {
                 LOGGER.info("Playback finished.");
                 active = false;
                 cleanupAL();
                 onFinished.run();
             }
         }
+    }
+
+    /**
+     * Keeps a held start waiting: reports readiness once enough audio is decoded, and gives up after
+     * {@link #HOLD_TIMEOUT_MS} without a release.
+     *
+     * @return true while the start is still held
+     */
+    private boolean holdStart() {
+        if (!readyReported) {
+            if (pcmQueue.size() >= READY_CHUNKS || decodeFinished.get()) {
+                readyReported = true;
+                holdSinceMs = System.currentTimeMillis();
+                onReadyToStart.run();
+            }
+        } else if (System.currentTimeMillis() - holdSinceMs > HOLD_TIMEOUT_MS) {
+            LOGGER.warn("No timeline position received, starting uncorrected.");
+            holding = false;
+        }
+        return holding;
     }
 
     /** Drops the AL state without deleting it (the old context is gone); {@link #tick()} recreates it. */
@@ -246,6 +307,39 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
     @Override
     public void setVolume(float volume) {
         this.volume = Math.max(0f, Math.min(1f, volume));
+    }
+
+    @Override
+    public void setStartGate(boolean hold) {
+        this.startGateRequested = hold;
+    }
+
+    @Override
+    public void setOnReadyToStart(Runnable onReadyToStart) {
+        this.onReadyToStart = (onReadyToStart != null) ? onReadyToStart : () -> { };
+    }
+
+    /**
+     * Releases a held start at {@code targetSeconds}: behind the target, the gap is dropped from the decoded
+     * audio; ahead of it, the start is delayed by the gap. Gaps over {@link #MAX_SOFT_CORRECTION_S} seek
+     * instead (the stream restarts). NaN, or a gap under {@link #MIN_CORRECTION_S}, plays as is.
+     */
+    @Override
+    public void releaseStart(float targetSeconds) {
+        if (!holding) return;
+        holding = false;
+        if (Float.isNaN(targetSeconds) || sampleRate == 0) return;
+        float gap = targetSeconds - playbackStartSecs;
+        if (Math.abs(gap) < MIN_CORRECTION_S) return;
+        LOGGER.info("Aligning start on the timeline: {}s -> {}s", playbackStartSecs, targetSeconds);
+        if (Math.abs(gap) > MAX_SOFT_CORRECTION_S) {
+            setTime(Math.max(0f, targetSeconds));
+        } else if (gap > 0f) {
+            pendingSkipFrames = Math.round(gap * sampleRate);
+            playbackStartSecs = targetSeconds;
+        } else {
+            startNotBeforeMs = System.currentTimeMillis() + Math.round(-gap * 1000f);
+        }
     }
 
     @Override

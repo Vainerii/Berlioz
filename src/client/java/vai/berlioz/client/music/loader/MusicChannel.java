@@ -62,6 +62,7 @@ public final class MusicChannel {
     private float lastFinishedDuration = 0f;
     private volatile boolean trackErroredPending = false;
     private volatile boolean trackStartedPending = false;
+    private volatile boolean readyToStartPending = false;
 
     /** Run on the client thread when the current track has played to its end. */
     public Runnable onTrackFinished = () -> { };
@@ -71,6 +72,9 @@ public final class MusicChannel {
 
     /** Run on the client thread when audio of the current track actually starts. */
     public Runnable onTrackStarted = () -> { };
+
+    /** Run on the client thread when a track loaded with a held start has audio ready (see {@link #releaseStart}). */
+    public Runnable onReadyToStart = () -> { };
 
     MusicChannel(String name) {
         this.name = name;
@@ -97,6 +101,15 @@ public final class MusicChannel {
             trackStartedPending = false;
             onTrackStarted.run();
         }
+        if (readyToStartPending) {
+            readyToStartPending = false;
+            onReadyToStart.run();
+        }
+    }
+
+    /** Releases the held start of the current track at a timeline position, NaN for none (see {@link MusicSourcePlayer#releaseStart}). */
+    public void releaseStart(float targetSeconds) {
+        if (currentPlayer != null) currentPlayer.releaseStart(targetSeconds);
     }
 
     /** Same as {@link #loadAt(String, float, Bus, float, String, Consumer)} with no title override. */
@@ -120,6 +133,15 @@ public final class MusicChannel {
      *                      {@link #onTrackError} on the next tick (not for the disabled-origin rejection)
      */
     public void loadAt(String url, float offsetSeconds, Bus bus, float fadeSeconds, String title,
+                       Consumer<String> onError) {
+        loadAt(url, offsetSeconds, bus, fadeSeconds, title, false, onError);
+    }
+
+    /**
+     * Same as {@link #loadAt(String, float, Bus, float, String, Consumer)}; with {@code holdStart}, the track
+     * does not start by itself once ready: {@link #onReadyToStart} fires and {@link #releaseStart} starts it.
+     */
+    public void loadAt(String url, float offsetSeconds, Bus bus, float fadeSeconds, String title, boolean holdStart,
                        Consumer<String> onError) {
         if (!ExternalMusicManager.isOriginAllowed(url)) {
             onError.accept("This source is disabled in the Berlioz config");
@@ -170,6 +192,11 @@ public final class MusicChannel {
         trackStartedPending = false;
         currentPlayer.setOnStarted(() -> {
             if (gen == this.generation) this.trackStartedPending = true;
+        });
+        readyToStartPending = false;
+        currentPlayer.setStartGate(holdStart);
+        currentPlayer.setOnReadyToStart(() -> {
+            if (gen == this.generation) this.readyToStartPending = true;
         });
         if (outgoingPlayer != null) {
             holdTicks = MusicChannel.ticks(fadeOut);

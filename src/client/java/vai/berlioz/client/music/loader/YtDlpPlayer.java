@@ -3,6 +3,7 @@ package vai.berlioz.client.music.loader;
 import java.io.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -34,12 +35,15 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         private final float duration;
         /** Epoch millisecond after which the entry is stale. */
         private final long expiryMs;
+        /** Epoch millisecond before which the site refuses the stream URL (YouTube pre-roll ad time), 0 if none. */
+        private final long availableAtMs;
 
-        CachedEntry(String streamUrl, String title, float duration, long expiryMs) {
+        CachedEntry(String streamUrl, String title, float duration, long expiryMs, long availableAtMs) {
             this.streamUrl = streamUrl;
             this.title = title;
             this.duration = duration;
             this.expiryMs = expiryMs;
+            this.availableAtMs = availableAtMs;
         }
 
         String streamUrl() {
@@ -57,6 +61,10 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         long expiryMs() {
             return expiryMs;
         }
+
+        long availableAtMs() {
+            return availableAtMs;
+        }
     }
 
     /** Stream info returned by {@link #resolveInfo()}: same data as {@link CachedEntry} without the expiry. */
@@ -65,11 +73,14 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         private final String title;
         /** Track length in seconds, 0 if unknown. */
         private final float duration;
+        /** Epoch millisecond before which the stream URL must not be opened, 0 if none. */
+        private final long availableAtMs;
 
-        ResolvedInfo(String streamUrl, String title, float duration) {
+        ResolvedInfo(String streamUrl, String title, float duration, long availableAtMs) {
             this.streamUrl = streamUrl;
             this.title = title;
             this.duration = duration;
+            this.availableAtMs = availableAtMs;
         }
 
         String streamUrl() {
@@ -82,6 +93,10 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
 
         float duration() {
             return duration;
+        }
+
+        long availableAtMs() {
+            return availableAtMs;
         }
     }
 
@@ -122,6 +137,7 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
 
         setSampleRate(SAMPLE_RATE);
 
+        YtDlpPlayer.waitUntilAvailable(info.availableAtMs());
         StreamResult first = streamOnce(info.streamUrl(), seekSeconds, info.duration());
         if (first.failed) {
             CACHE.remove(url);
@@ -130,6 +146,7 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
                     first.seconds, first.reason, resumeAt, url);
             ResolvedInfo fresh = resolveInfo();
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            YtDlpPlayer.waitUntilAvailable(fresh.availableAtMs());
             StreamResult second = streamOnce(fresh.streamUrl(), resumeAt, fresh.duration());
             if (second.failed) {
                 CACHE.remove(url);
@@ -165,7 +182,6 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
     /**
      * Runs one ffmpeg decode of streamUrl (16-bit little-endian stereo PCM at {@link #SAMPLE_RATE}) and feeds
      * the output to {@link #offerPcm}, blocking until EOF or interruption. ffmpeg is killed on exit.
-     * The seek is truncated to whole seconds.
      *
      * @param seekSeconds start offset in seconds
      * @param duration    known track length in seconds, 0 if unknown (disables the truncation check)
@@ -187,7 +203,7 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         cmdFfmpeg.add("5");
         if (seekSeconds > 0) {
             cmdFfmpeg.add("-ss");
-            cmdFfmpeg.add(String.valueOf((int) seekSeconds));
+            cmdFfmpeg.add(String.format(Locale.ROOT, "%.3f", seekSeconds));
         }
         cmdFfmpeg.add("-i");
         cmdFfmpeg.add(streamUrl);
@@ -321,11 +337,11 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         CachedEntry cached = CACHE.get(url);
         if (cached != null && System.currentTimeMillis() < cached.expiryMs()) {
             LOGGER.info("Using cached stream info for: {}", url);
-            return new ResolvedInfo(cached.streamUrl(), cached.title(), cached.duration());
+            return new ResolvedInfo(cached.streamUrl(), cached.title(), cached.duration(), cached.availableAtMs());
         }
         LOGGER.info("Resolving stream for: {}", url);
         CachedEntry entry = fetchAndCache(url, p -> ytdlpProcess = p);
-        return new ResolvedInfo(entry.streamUrl(), entry.title(), entry.duration());
+        return new ResolvedInfo(entry.streamUrl(), entry.title(), entry.duration(), entry.availableAtMs());
     }
 
     /**
@@ -337,15 +353,19 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
      * @throws Exception if yt-dlp returns no stream URL
      */
     private static CachedEntry fetchAndCache(String url, java.util.function.Consumer<Process> processTracker) throws Exception {
-        Process ytdlp = new ProcessBuilder(
-            BinaryManager.getYtdlp().toString(),
+        List<String> cmd = new ArrayList<>();
+        cmd.add(BinaryManager.getYtdlp().toString());
+        cmd.addAll(BinaryManager.ytdlpRuntimeArgs());
+        cmd.addAll(List.of(
             "--no-playlist", "--quiet",
             "--print", "title",
             "--print", "duration",
+            "--print", "%(available_at)s",
             "--print", "urls",
             "-f", "bestaudio",
             url
-        ).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        ));
+        Process ytdlp = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         if (processTracker != null) processTracker.accept(ytdlp);
         try {
             String[] lines = new String(ytdlp.getInputStream().readAllBytes()).trim().split("\n");
@@ -356,15 +376,34 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
             if (lines.length > 1) {
                 try { duration = Float.parseFloat(lines[1].trim()); } catch (NumberFormatException ignore) {}
             }
-            String streamUrl = lines.length > 2 ? lines[2].trim() : "";
+            long availableAtMs = 0L;
+            if (lines.length > 2) {
+                try { availableAtMs = Long.parseLong(lines[2].trim()) * 1000L; } catch (NumberFormatException ignore) {}
+            }
+            String streamUrl = lines.length > 3 ? lines[3].trim() : "";
             if (streamUrl.isEmpty()) throw new Exception("yt-dlp returned no stream URL");
-            CachedEntry entry = new CachedEntry(streamUrl, title, duration, System.currentTimeMillis() + URL_TTL_MS);
+            CachedEntry entry = new CachedEntry(streamUrl, title, duration, System.currentTimeMillis() + URL_TTL_MS,
+                    availableAtMs);
             CACHE.put(url, entry);
             return entry;
         } finally {
             destroySilently(ytdlp);
             if (processTracker != null) processTracker.accept(null);
         }
+    }
+
+    /**
+     * Sleeps until the site accepts the stream URL. YouTube refuses (HTTP 403) a stream opened before the
+     * pre-roll ad it planned would have ended; yt-dlp reports that time as {@code available_at}.
+     * Returns at once for a time already past, which is the usual case for a preloaded track.
+     *
+     * @throws InterruptedException if the thread is interrupted while waiting (stop or seek)
+     */
+    private static void waitUntilAvailable(long availableAtMs) throws InterruptedException {
+        long waitMs = availableAtMs - System.currentTimeMillis();
+        if (waitMs <= 0) return;
+        LOGGER.info("Waiting {}s before the stream is available", String.format(Locale.ROOT, "%.1f", waitMs / 1000f));
+        Thread.sleep(waitMs);
     }
 
     /** Forcibly kills p; null-safe. */

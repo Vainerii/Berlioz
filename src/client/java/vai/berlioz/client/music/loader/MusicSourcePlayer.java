@@ -37,6 +37,22 @@ public interface MusicSourcePlayer {
     /** Sets the callback run once when audio actually starts playing. Default implementation ignores it. */
     default void setOnStarted(Runnable onStarted) { }
 
+    /**
+     * Holds the start of the next {@link #play()} run: once audio is decoded and ready, the player waits for
+     * {@link #releaseStart(float)} instead of playing. Used to align a listener on the server timeline.
+     * Default implementation ignores it (playback starts as usual).
+     */
+    default void setStartGate(boolean hold) { }
+
+    /** Sets the callback run once when a held start has audio ready. Default implementation ignores it. */
+    default void setOnReadyToStart(Runnable onReadyToStart) { }
+
+    /**
+     * Releases a held start, first moving to {@code targetSeconds} by skipping decoded audio (behind) or
+     * delaying the start (ahead); a large gap falls back to a real seek. NaN releases without correction.
+     */
+    default void releaseStart(float targetSeconds) { }
+
     /** Stops playback and releases resources. */
     void stop();
 

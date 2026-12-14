@@ -28,10 +28,14 @@ public class ExternalMusicManager {
     /** Invoked when a track actually starts producing audio. */
     public Runnable onTrackStarted = () -> { };
 
+    /** Invoked when a track loaded with {@link #loadHeldAt} has audio ready and waits for {@link #releaseStart}. */
+    public Runnable onReadyToStart = () -> { };
+
     private ExternalMusicManager() {
         music.onTrackFinished = () -> onTrackFinished.run();
         music.onTrackError = () -> onTrackError.run();
         music.onTrackStarted = () -> onTrackStarted.run();
+        music.onReadyToStart = () -> onReadyToStart.run();
     }
 
     /** Returns the singleton instance. */
@@ -92,7 +96,21 @@ public class ExternalMusicManager {
      */
     public void loadAt(String url, float offsetSeconds, MusicChannel.Bus bus, float fadeSeconds, String title,
             Consumer<String> onError) {
-        music.loadAt(url, offsetSeconds, bus, fadeSeconds, title, onError);
+        music.loadAt(url, offsetSeconds, bus, fadeSeconds, title, false, onError);
+    }
+
+    /**
+     * Same as {@link #loadAt(String, float, MusicChannel.Bus, float, String, Consumer)}, but the track waits
+     * once ready: {@link #onReadyToStart} fires and {@link #releaseStart(float)} starts it at the given position.
+     */
+    public void loadHeldAt(String url, float offsetSeconds, MusicChannel.Bus bus, float fadeSeconds, String title,
+            Consumer<String> onError) {
+        music.loadAt(url, offsetSeconds, bus, fadeSeconds, title, true, onError);
+    }
+
+    /** Starts a track loaded with {@link #loadHeldAt}, aligned on {@code targetSeconds} (NaN: as is). */
+    public void releaseStart(float targetSeconds) {
+        music.releaseStart(targetSeconds);
     }
 
     /** Fades the music out using the channel's default fade, then stops it. */

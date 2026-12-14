@@ -135,14 +135,17 @@ public final class PlaylistImporter {
      */
     private static Result list(String url) throws Exception {
         BinaryManager.ensureReady();
-        Process ytdlp = new ProcessBuilder(
-            BinaryManager.getYtdlp().toString(),
+        List<String> cmd = new ArrayList<>();
+        cmd.add(BinaryManager.getYtdlp().toString());
+        cmd.addAll(BinaryManager.ytdlpRuntimeArgs());
+        cmd.addAll(List.of(
             "--flat-playlist", "--yes-playlist", "--quiet",
             "--encoding", "utf-8",
             "--playlist-end", Integer.toString(MAX_ENTRIES),
             "--print", "%(playlist_title)s\t%(webpage_url,url)s\t%(duration)s\t%(title)s",
             url
-        ).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        ));
+        Process ytdlp = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         String out;
         try {
             out = new String(ytdlp.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
