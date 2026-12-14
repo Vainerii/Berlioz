@@ -4,12 +4,16 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
 
-/** Classifies a URL by provider */
+/** Classifies a URL by provider, which selects the player used to stream it. */
 public enum MusicOrigin {
+    /** youtube.com, its subdomains, and youtu.be. */
     YOUTUBE,
+    /** soundcloud.com and its subdomains. */
     SOUNDCLOUD,
+    /** Any other URL, treated as a direct audio stream. */
     DIRECT;
 
+    /** Returns the origin of {@code url}; falls back to {@link #DIRECT} on unknown or unparsable hosts. */
     public static MusicOrigin of(String url) {
         String host = hostOf(url);
         if (host != null) {
@@ -23,6 +27,7 @@ public enum MusicOrigin {
         return DIRECT;
     }
 
+    /** Returns whether {@code url} parses as a URI with an http or https scheme. */
     public static boolean isHttp(String url) {
         try {
             String scheme = new URI(url).getScheme();

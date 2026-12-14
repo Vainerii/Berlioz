@@ -6,7 +6,9 @@ import java.io.Closeable;
 import java.util.function.Consumer;
 
 /**
- * Base for MP3/OGG sounds
+ * Base for players decoding a {@link AudioInputStream} (MP3/OGG) to 16-bit stereo PCM on the decode thread.
+ * Subclasses provide the raw stream and the conversion to PCM; this class handles seeking and chunked feeding
+ * of {@link OpenALStreamPlayer}.
  */
 public abstract class PcmStreamPlayer extends OpenALStreamPlayer {
 
@@ -14,10 +16,21 @@ public abstract class PcmStreamPlayer extends OpenALStreamPlayer {
         super(onError);
     }
 
+    /** Opens the encoded source stream; called on the decode thread. Implementations may set the track name. */
     protected abstract AudioInputStream openRawStream() throws Exception;
 
+    /**
+     * Wraps the raw stream into a PCM stream of the given format.
+     *
+     * @param pcmFormat target format, as built by {@link #toPcmFormat(AudioFormat)}
+     * @param rawStream stream returned by {@link #openRawStream()}
+     */
     protected abstract AudioInputStream convertToPcm(AudioFormat pcmFormat, AudioInputStream rawStream) throws Exception;
 
+    /**
+     * Opens the stream, publishes duration (when the frame length is known) and sample rate, then streams PCM
+     * until the end or interruption. Both streams are closed on exit.
+     */
     @Override
     protected final void decode(float seekSeconds) throws Exception {
         AudioInputStream rawStream = openRawStream();
@@ -42,6 +55,7 @@ public abstract class PcmStreamPlayer extends OpenALStreamPlayer {
         LOGGER.info("Decoding finished.");
     }
 
+    /** Seeks by reading and discarding PCM up to {@code seekSeconds}, then queues the rest in chunks. */
     private void streamPcm(AudioInputStream pcmStream, AudioFormat pcmFormat, float seekSeconds) throws Exception {
         if (seekSeconds > 0) {
             long toSkip = (long) (seekSeconds * pcmFormat.getSampleRate() * pcmFormat.getFrameSize());
@@ -60,10 +74,12 @@ public abstract class PcmStreamPlayer extends OpenALStreamPlayer {
         }
     }
 
+    /** Returns the target format: signed 16-bit little-endian stereo PCM at the source's sample rate. */
     protected static AudioFormat toPcmFormat(AudioFormat source) {
         return new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, source.getSampleRate(), 16, 2, 4, source.getSampleRate(), false);
     }
 
+    /** Closes the resource, ignoring null and any exception. */
     protected static void closeSilently(Closeable c) {
         if (c != null) try { c.close(); } catch (Exception ignore) {}
     }

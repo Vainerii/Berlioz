@@ -16,6 +16,12 @@ import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Owner of the single live (current) {@link Playlist}, persisted to {@code <config>/berlioz/playlist.json}.
+ *
+ * <p>The file is loaded lazily on first access, and re-saved on the client thread after every change of the
+ * playlist.
+ */
 public final class PlaylistManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Berlioz/Playlist");
@@ -27,6 +33,7 @@ public final class PlaylistManager {
 
     private PlaylistManager() {}
 
+    /** On-disk JSON shape of one track; {@code duration} is in seconds, {@code alias} may be null. */
     private static final class Entry {
         String url;
         String name;
@@ -34,6 +41,10 @@ public final class PlaylistManager {
         String alias;
     }
 
+    /**
+     * Returns the shared playlist, loading it from disk on the first call and hooking auto-save.
+     * Auto-save is scheduled on the Minecraft client thread whenever the playlist changes.
+     */
     public static synchronized Playlist getInstance() {
         if (!loaded) {
             loaded = true;
@@ -47,6 +58,7 @@ public final class PlaylistManager {
         return FabricLoader.getInstance().getConfigDir().resolve("berlioz").resolve("playlist.json");
     }
 
+    /** Fills {@link #PLAYLIST} from the file; a missing or malformed file is ignored (logged if malformed). */
     private static void load() {
         Path path = file();
         if (!Files.exists(path)) return;
@@ -65,6 +77,7 @@ public final class PlaylistManager {
         }
     }
 
+    /** Writes the whole playlist to the file, replacing its previous contents. Failures are only logged. */
     private static synchronized void save() {
         List<Entry> entries = new ArrayList<>(PLAYLIST.size());
         for (int i = 0; i < PLAYLIST.size(); i++) {

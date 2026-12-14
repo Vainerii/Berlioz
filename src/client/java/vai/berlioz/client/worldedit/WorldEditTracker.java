@@ -5,8 +5,9 @@ import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 
 /**
- * Get WE selection positions
- * WIP
+ * Tracks the player's WorldEdit selection by parsing the "position set" chat messages
+ * (English and French). Work in progress. Coordinates are block coordinates; accessors return 0 until
+ * the matching position has been seen.
  */
 public final class WorldEditTracker {
 
@@ -33,11 +34,13 @@ public final class WorldEditTracker {
         return INSTANCE;
     }
 
+    /** Hooks the game chat message event; messages are parsed on the thread firing the event. */
     public static void register() {
         ClientReceiveMessageEvents.GAME.register((message, overlay) ->
                 INSTANCE.accept(message.getString()));
     }
 
+    /** Updates the first or second position when the text matches a WorldEdit position message. */
     private void accept(String text) {
         Matcher first = WorldEditTracker.FIRST_POSITION.matcher(text);
         if (first.find()) {

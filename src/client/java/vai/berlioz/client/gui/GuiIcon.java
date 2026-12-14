@@ -5,7 +5,11 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import vai.berlioz.client.config.BerliozConfig;
 
-/** GUI icons, always drawn at their texture size so every pixel stays sharp. */
+/**
+ * GUI icons, always drawn at their texture size so every pixel stays sharp. Each constant carries its sprite
+ * and its size in GUI units (px of the texture); icons created from a name also have a legacy variant
+ * used when {@code BerliozConfig.legacyIcons} is set.
+ */
 enum GuiIcon {
     MENU("menu", 8, 5),
     FOLDER_OPEN("folder_open", 9, 7),
@@ -31,15 +35,18 @@ enum GuiIcon {
     HELP(Identifier.withDefaultNamespace("icon/chat_modified"), 9, 9);
 
     private final Identifier sprite;
+    /** Alternative sprite used when legacy icons are enabled; null if the icon has none. */
     private final Identifier legacySprite;
     private final int width;
     private final int height;
 
+    /** Icon whose sprites are {@code berlioz:icon/<name>} and {@code berlioz:icon_legacy/<name>}. */
     GuiIcon(String name, int width, int height) {
         this(Identifier.fromNamespaceAndPath("berlioz", "icon/" + name),
                 Identifier.fromNamespaceAndPath("berlioz", "icon_legacy/" + name), width, height);
     }
 
+    /** Icon with a single sprite and no legacy variant. */
     GuiIcon(Identifier sprite, int width, int height) {
         this(sprite, null, width, height);
     }
@@ -64,6 +71,10 @@ enum GuiIcon {
         draw(g, x, y, boxW, boxH, 0xffffffff);
     }
 
+    /**
+     * Draws the icon centered in the given box, multiplied by an ARGB tint. The legacy sprite, when enabled
+     * and available, is drawn as a square of the icon's larger dimension.
+     */
     void draw(SpruceGuiGraphics g, int x, int y, int boxW, int boxH, int tint) {
         if (this.legacySprite != null && BerliozConfig.get().legacyIcons) {
             int size = Math.max(this.width, this.height);

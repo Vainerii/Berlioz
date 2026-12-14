@@ -11,17 +11,30 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Style;
 
+/**
+ * Scrollable list of two-line entries (label and detail) with an optional icon, a selected highlight
+ * and a {@link ScrollBar}. Rows are supplied lazily on every layout, render and input event.
+ */
 final class SimpleListView extends AbstractSpruceWidget {
+    /** Padding between the list border and the entries, in GUI units. */
     private static final int INSET = 3;
+    /** Height of one entry, in GUI units. */
     private static final int ENTRY_H = 22;
+    /** Vertical gap between entries, in GUI units. */
     private static final int ENTRY_GAP = 2;
+    /** Pixels scrolled per mouse wheel notch. */
     private static final int SCROLL_STEP = 12;
+    /** Height at which row icons are drawn, in GUI units. */
     private static final int ICON_H = 8;
 
+    /** Immutable display data for one entry. */
     static final class Row {
+        /** First line, drawn highlighted when selected. */
         private final String label;
+        /** Second line, drawn dimmed. */
         private final String detail;
         private final boolean selected;
+        /** Optional icon drawn before the label; may be null. */
         private final GuiIcon icon;
 
         Row(String label, String detail, boolean selected) {
@@ -36,9 +49,12 @@ final class SimpleListView extends AbstractSpruceWidget {
         }
     }
 
+    /** Source of the rows, queried on every layout, render and input event. */
     private final Supplier<List<Row>> rows;
     private final ScrollBar bar = new ScrollBar();
+    /** Receives the row index on a click (also called first on a double-click). */
     IntConsumer onClick = _ -> { };
+    /** Receives the row index on a double-click. */
     IntConsumer onDoubleClick = _ -> { };
 
     SimpleListView(Position position, int w, int h, Supplier<List<Row>> rows) {
@@ -52,11 +68,13 @@ final class SimpleListView extends AbstractSpruceWidget {
         return ENTRY_H + ENTRY_GAP;
     }
 
+    /** Positions the scroll bar along the right edge for {@code n} rows. */
     private void layoutBar(int n) {
         this.bar.layout(this.getX() + this.getWidth() - 1 - ScrollBar.WIDTH, this.getY() + 1,
                 this.getHeight() - 2, this.getHeight() - INSET * 2, Math.max(0, n * rowStride() - ENTRY_GAP));
     }
 
+    /** Width of one entry, excluding insets and the scroll bar. */
     private int entryWidth() {
         return this.getWidth() - INSET * 2 - ScrollBar.RESERVED;
     }
@@ -79,6 +97,7 @@ final class SimpleListView extends AbstractSpruceWidget {
         return this.bar.release();
     }
 
+    /** Handles scroll bar clicks, then maps the click to a row index and fires the row callbacks. */
     @Override
     protected boolean onMouseClick(MouseButtonEvent event, boolean dbl) {
         int n = this.rows.get().size();
@@ -94,6 +113,7 @@ final class SimpleListView extends AbstractSpruceWidget {
         return true;
     }
 
+    /** Draws the frame, scroll bar and visible rows, clipped to the list. Hover is passed to the label text. */
     @Override
     protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
         int x = this.getX();

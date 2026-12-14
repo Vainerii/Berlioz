@@ -14,13 +14,20 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
+/**
+ * Modal dialog with a wrapped title, a wrapped message and a vertical stack of buttons, one per {@link Choice}.
+ * Choices do not close the dialog by themselves; each action must change screen. Escape returns to the parent.
+ */
 public class ChoiceScreen extends SpruceScreen {
+    /** Panel width, in GUI units. */
     private static final int PANEL_W = 180;
     private static final int PADDING = GuiStyle.PADDING;
     private static final int BTN_H = 16;
     private static final int BTN_GAP = 3;
+    /** Vertical gap between title and message, and between text and buttons, in GUI units. */
     private static final int TEXT_GAP = 6;
 
+    /** One button of the dialog: label, enabled state and action. */
     public static final class Choice {
         final Component label;
         final boolean enabled;
@@ -48,12 +55,17 @@ public class ChoiceScreen extends SpruceScreen {
         this.choices = choices;
     }
 
+    /** Replaces the message and buttons of the open dialog and rebuilds its widgets. */
     public void update(Component newMessage, List<Choice> newChoices) {
         this.message = newMessage;
         this.choices = newChoices;
         this.rebuildWidgets();
     }
 
+    /**
+     * Builds a centered panel sized to the wrapped title and message text, with the title and message
+     * in a {@link TextBlock} followed by one full-width {@link WideButton} per choice.
+     */
     @Override
     protected void init() {
         super.init();
@@ -98,6 +110,7 @@ public class ChoiceScreen extends SpruceScreen {
         this.minecraft.setScreen(this.parent);
     }
 
+    /** Draws the pre-wrapped title (accent color) and message lines at {@link GuiStyle#TEXT_SCALE}. */
     private static final class TextBlock extends AbstractSpruceWidget {
         private final int lineH;
         private final List<FormattedCharSequence> titleLines;
@@ -113,6 +126,7 @@ public class ChoiceScreen extends SpruceScreen {
             this.height = (titleLines.size() + messageLines.size()) * lineH + TEXT_GAP;
         }
 
+        /** Draws the title lines in the accent color, a gap, then the message lines in the normal text color. */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;

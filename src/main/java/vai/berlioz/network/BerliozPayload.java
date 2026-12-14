@@ -4,6 +4,10 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
+/**
+ * Raw custom payload on {@link BerliozChannel#ID}. The codec reads and writes the bytes verbatim; the first
+ * byte is a {@link MessageType} id and the rest is the message body (see {@link #frame(byte, byte[])}).
+ */
 public final class BerliozPayload implements CustomPacketPayload {
     public static final Type<BerliozPayload> TYPE = new Type<>(BerliozChannel.ID);
 
@@ -31,6 +35,7 @@ public final class BerliozPayload implements CustomPacketPayload {
         return TYPE;
     }
 
+    /** Returns {@code type} followed by {@code body}, i.e. the payload bytes of one message. */
     public static byte[] frame(byte type, byte[] body) {
         byte[] out = new byte[1 + body.length];
         out[0] = type;

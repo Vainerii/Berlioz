@@ -13,48 +13,75 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * Class wrote by a lot of chucked up github resources. Il you see weird thing, please tell me, I'm not 100% sure
- * it's really the best doable
+ * Streams 16-bit stereo PCM to a dedicated OpenAL source.
+ * <p>
+ * A daemon decode thread (running the subclass {@link #decode(float)}) pushes PCM chunks into a queue via
+ * {@link #offerPcm(byte[], int)}. The client thread, in {@link #tick()}, uploads those chunks into a ring of
+ * OpenAL buffers, starts the source and detects the end of playback. The source is head-relative with no
+ * attenuation, so the audio is non-positional.
+ * <p>
+ * The OpenAL context may be destroyed or replaced (sound engine reload); the player then drops its AL state and
+ * lazily recreates it while decoding continues.
  */
 public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
 
     protected static final Logger LOGGER = LoggerFactory.getLogger("Berlioz/Player");
 
-    // PCM chunk size (about 23 ms at 44100 Hz stereo 16-bit)
+    /** Size in bytes of one PCM chunk (about 23 ms at 44100 Hz stereo 16-bit). */
     static final int CHUNK_SIZE = 4096;
+    /** Number of OpenAL buffers cycled through the source queue. */
     private static final int NB_BUFFERS = 8;
 
+    /** Receives a decode error message, called from {@link #tick()} on the client thread. */
     protected final Consumer<String> onError;
 
+    /** PCM chunks produced by the decode thread and not yet uploaded to OpenAL. */
     private final ConcurrentLinkedQueue<byte[]> pcmQueue = new ConcurrentLinkedQueue<>();
+    /** Sample rate in Hz of the PCM data; 0 until the decoder has published it. */
     private volatile int sampleRate = 0;
     private final AtomicBoolean decodeFinished = new AtomicBoolean(false);
+    /** Message of the failure that ended the decode thread, or null; consumed by {@link #tick()}. */
     private volatile String decodeError = null;
 
+    /** OpenAL source id, valid only while {@link #alReady}. */
     private int alSource = 0;
     private final int[] alBuffers = new int[NB_BUFFERS];
+    /** OpenAL buffers not currently queued on the source. */
     private final ArrayDeque<Integer> freeBuffers = new ArrayDeque<>();
     private boolean alReady = false;
+    /** Handle of the AL context that owns {@link #alSource}. */
     private long alContextHandle = 0;
 
+    /** Track length in seconds, 0 when unknown. */
     private volatile float duration = 0f;
     private volatile String name = "";
+    /** Linear gain in [0, 1]. */
     private volatile float volume = 1.0f;
+    /** Sample frames fully played by the current source since the last {@link #play()}. */
     private long processedSamples = 0;
+    /** Sample frames currently queued on the source. */
     private long samplesInQueue = 0;
+    /** Start position in seconds consumed by the next {@link #play()}. */
     private volatile float seekSeconds = 0f;
+    /** Position in seconds where the current playback run started; base of {@link #getTime()}. */
     private volatile float playbackStartSecs = 0f;
     private Thread decodeThread;
+    /** True between {@link #play()} and the end, error or {@link #stop()}. */
     private volatile boolean active = false;
     private volatile boolean paused = false;
     private volatile Runnable onFinished = () -> { };
     private volatile Runnable onStarted = () -> { };
+    /** True once {@link #onStarted} has been run for the current playback run. */
     private boolean startReported = false;
 
     protected OpenALStreamPlayer(Consumer<String> onError) {
         this.onError = onError;
     }
 
+    /**
+     * Starts the decode thread from the pending seek position. Does nothing if a decode thread is still alive.
+     * Playback itself begins in {@link #tick()} once the sample rate is known and buffers are queued.
+     */
     @Override
     public void play() {
         if (decodeThread != null && decodeThread.isAlive()) return;
@@ -90,13 +117,18 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         decodeThread.start();
     }
 
+    /**
+     * Client-thread pump. Handles AL context loss, forwards decode errors to {@code onError}, lazily creates
+     * the AL source, recycles processed buffers, uploads queued PCM, applies the volume, (re)starts the source
+     * and fires {@code onStarted} / {@code onFinished}. Finished means: source stopped, nothing queued, decoder
+     * done and PCM queue drained.
+     */
     @Override
     public void tick() {
         if (!active) return;
 
         long currentContext = ALC10.alcGetCurrentContext();
 
-        // AL context got destroyed
         if (currentContext == 0) {
             if (alReady) {
                 LOGGER.debug("AL context gone - dropping source (decode kept alive).");
@@ -110,7 +142,6 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
             abandonALState();
         }
 
-        // Forward decode error to main thread
         if (decodeError != null) {
             String err = decodeError;
             decodeError = null;
@@ -164,6 +195,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         }
     }
 
+    /** Drops the AL state without deleting it (the old context is gone); {@link #tick()} recreates it. */
     @Override
     public void onSoundEngineReload() {
         if (alReady) {
@@ -172,6 +204,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         }
     }
 
+    /** Interrupts the decode thread, releases the AL source and discards pending PCM. Callbacks are not fired. */
     @Override
     public void stop() {
         active = false;
@@ -194,6 +227,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         if (alReady) AL10.alSourcePlay(alSource);
     }
 
+    /** Seeks by stopping and restarting the decoder at the given position; the stream is re-read from the start. */
     @Override
     public void setTime(float seconds) {
         seekSeconds = seconds;
@@ -201,12 +235,14 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         play();
     }
 
+    /** Returns the start position of the run plus the played samples, in seconds. */
     @Override
     public float getTime() {
         if (!alReady || sampleRate == 0) return playbackStartSecs;
         return playbackStartSecs + processedSamples / (float) sampleRate;
     }
 
+    /** Sets the gain, clamped to [0, 1]; applied to the AL source on the next {@link #tick()}. */
     @Override
     public void setVolume(float volume) {
         this.volume = Math.max(0f, Math.min(1f, volume));
@@ -222,6 +258,10 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         this.onFinished = (onFinished != null) ? onFinished : () -> { };
     }
 
+    /**
+     * Creates the AL source and buffers in the current context. The source is relative to the listener at the
+     * origin with no rolloff, then HRTF is requested on the device.
+     */
     private void initAL() {
         alContextHandle = ALC10.alcGetCurrentContext();
         alSource = AL10.alGenSources();
@@ -237,6 +277,10 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         LOGGER.info("OpenAL source initialized (id={}, sampleRate={}Hz).", alSource, sampleRate);
     }
 
+    /**
+     * Asks OpenAL Soft to enable HRTF on the current device, through reflection on LWJGL's {@code SOFTHrtf}.
+     * Silently does nothing when the extension or class is missing.
+     */
     private static void enableHrtf() {
         try {
             final int ALC_HRTF_SOFT = 0x1992;
@@ -252,6 +296,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         }
     }
 
+    /** Deletes the source and buffers, but only if the context that created them is still current. */
     private void cleanupAL() {
         if (!alReady) return;
         alReady = false;
@@ -269,6 +314,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         alContextHandle = 0;
     }
 
+    /** Forgets the AL source and buffers without calling OpenAL (the context is gone or replaced). */
     private void abandonALState() {
         alReady         = false;
         alSource        = 0;
@@ -283,16 +329,23 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
     @Override
     public String getName() { return this.name; }
 
+    /** Publishes the PCM sample rate in Hz; must be called by the decoder before the first chunk is offered. */
     protected final void setSampleRate(int rate) {
         this.sampleRate = rate;
     }
 
+    /** Publishes the track length in seconds. */
     protected final void setDuration(float seconds) { this.duration = seconds; }
 
+    /** Sets the display name; null becomes an empty string. */
     protected final void setName(String n) {
         this.name = (n == null) ? "" : n;
     }
 
+    /**
+     * Derives a display name from a URL: the video id for YouTube URLs, otherwise the last path segment without
+     * extension, with '-' and '_' replaced by spaces. Returns the URL itself if it cannot be parsed.
+     */
     protected static String nameFromUrl(String url) {
         try {
             java.net.URI uri = new java.net.URI(url);
@@ -319,14 +372,26 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         }
     }
 
+    /**
+     * Queues a copy of the first {@code len} bytes of {@code data} (16-bit stereo PCM) for playback. Called from the
+     * decode thread; blocks while more than 128 chunks (about 3 seconds) are pending, to throttle the decoder.
+     *
+     * @throws InterruptedException if the decode thread was interrupted
+     */
     protected final void offerPcm(byte[] data, int len) throws InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         byte[] chunk = (len == data.length) ? data.clone() : java.util.Arrays.copyOf(data, len);
         pcmQueue.offer(chunk);
-        // 128 ~= 3 seconds
         while (pcmQueue.size() > 128 && !Thread.currentThread().isInterrupted())
             Thread.sleep(10);
     }
 
+    /**
+     * Decodes the source on the decode thread: calls {@link #setSampleRate(int)} (and optionally
+     * {@link #setDuration(float)}), then feeds PCM through {@link #offerPcm(byte[], int)} until the end or interruption.
+     *
+     * @param seekSeconds position in seconds at which to start decoding
+     * @throws Exception any failure; its message is reported through {@code onError}
+     */
     protected abstract void decode(float seekSeconds) throws Exception;
 }

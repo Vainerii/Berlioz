@@ -12,9 +12,13 @@ import vai.berlioz.client.music.loader.PlaylistManager;
 import vai.berlioz.client.music.loader.PlaylistPlayer;
 import vai.berlioz.client.network.BerliozClientNetwork;
 
-/** Hosts the MusicPlaylistWidget */
+/**
+ * DJ page: hosts a {@link MusicPlaylistWidget} on the right edge and binds it to the {@link PlaylistPlayer}
+ * and the shared {@link PlaylistManager} playlist.
+ */
 public class MusicPlaylistScreen extends SpruceScreen {
 
+    /** Screen restored on close. */
     private final Screen parent;
     private MusicPlaylistWidget widget;
 
@@ -23,6 +27,7 @@ public class MusicPlaylistScreen extends SpruceScreen {
         this.parent = parent;
     }
 
+    /** Builds the widget from the player's radius and fade and wires its callbacks to the player and editor. */
     @Override
     protected void init() {
         super.init();
@@ -65,6 +70,7 @@ public class MusicPlaylistScreen extends SpruceScreen {
                 (mx, my) -> BerliozMenu.open(this, this.parent, BerliozMenu.Page.DJ, mx, my, Runnable::run)));
     }
 
+    /** Mirrors the player state (playback, random, repeat, current track) into the widget every tick. */
     @Override
     public void tick() {
         super.tick();
@@ -100,7 +106,6 @@ public class MusicPlaylistScreen extends SpruceScreen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float deltaTracker) {
-        // no bg
     }
 
     @Override

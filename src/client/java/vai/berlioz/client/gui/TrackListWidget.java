@@ -16,33 +16,52 @@ import java.util.function.IntConsumer;
 import vai.berlioz.client.music.loader.Playlist;
 
 /**
- * Scrollable list of Playlist tracks
+ * Scrollable list of {@link Playlist} tracks. Each row has move up/down buttons, an optional play button, the track
+ * name (double-click to rename), its duration and a remove button. Edits are applied directly to the playlist.
+ * All sizes are in GUI units (pixels).
  */
 final class TrackListWidget extends AbstractSpruceWidget {
+    /** Padding between the list border and the entries. */
     private static final int INSET = 3;
+    /** Row height without the play button. */
     private static final int ENTRY_H = 24;
+    /** Row height with the play button. */
     private static final int ENTRY_H_WITH_PLAY = 30;
     private static final int ENTRY_GAP = 2;
+    /** Width and height of the small icon buttons. */
     private static final int BTN = 9;
     private static final int BTN_VGAP = 1;
-    // must be even
+    /** Height of the play button; must be even. */
     private static final int PLAY_H = 10;
+    /** Pixels scrolled per wheel notch. */
     private static final int SCROLL_STEP = 12;
     private static final float TEXT_SCALE = GuiStyle.TEXT_SCALE;
 
+    /** Whether rows show a play button and the current track is highlighted. */
     private final boolean withPlay;
     private final int entryH;
     private Playlist playlist;
+    /** Index of the playing track, or -1 for none. */
     private int currentIndex = -1;
+    /** Set when the current track changed and must be scrolled into view on the next render. */
     private boolean revealCurrent = false;
     private final ScrollBar bar = new ScrollBar();
 
+    /** The widget currently renaming a track, shared so {@link #cancelActiveRename()} can reach it; null if none. */
     private static TrackListWidget activeRename = null;
+    /** Index of the track being renamed, or -1 when not renaming. */
     private int renamingIndex = -1;
+    /** Text typed so far for the rename in progress. */
     private final StringBuilder renameBuffer = new StringBuilder();
 
+    /** Called with the row index when a play button is clicked. */
     IntConsumer onPlay = _ -> { };
 
+    /**
+     * @param w widget width in GUI units
+     * @param h widget height in GUI units
+     * @param withPlay true to show a play button per row and highlight the current track
+     */
     TrackListWidget(Position position, int w, int h, boolean withPlay) {
         super(position);
         this.width = w;
@@ -51,11 +70,13 @@ final class TrackListWidget extends AbstractSpruceWidget {
         this.entryH = withPlay ? ENTRY_H_WITH_PLAY : ENTRY_H;
     }
 
+    /** Sets the displayed playlist and resets the scroll position. */
     void setPlaylist(Playlist playlist) {
         this.playlist = playlist;
         this.bar.reset();
     }
 
+    /** Sets the playing track (-1 for none); a change requests scrolling to it on the next render (play mode only). */
     void setCurrentIndex(int index) {
         if (index != this.currentIndex) this.revealCurrent = this.withPlay && index >= 0;
         this.currentIndex = index;
@@ -65,6 +86,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return this.entryH + ENTRY_GAP;
     }
 
+    /** Recomputes the scroll bar geometry from the current position, size and entry count. */
     private void layoutBar() {
         int n = (this.playlist != null) ? this.playlist.size() : 0;
         int contentH = Math.max(0, n * rowStride() - ENTRY_GAP);  // no trailing gap
@@ -94,6 +116,10 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return this.bar.release();
     }
 
+    /**
+     * Handles a click: scroll bar first, then the left button column (move/play), the remove button, and a
+     * double-click on the name area which starts a rename. Any click commits a rename in progress.
+     */
     @Override
     protected boolean onMouseClick(MouseButtonEvent event, boolean dbl) {
         if (this.playlist == null) return false;
@@ -128,6 +154,11 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return false;
     }
 
+    /**
+     * Aborts the rename in progress, if any, discarding the typed text.
+     *
+     * @return true if a rename was cancelled
+     */
     static boolean cancelActiveRename() {
         TrackListWidget w = activeRename;
         if (w == null || w.renamingIndex < 0) return false;
@@ -135,6 +166,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return true;
     }
 
+    /** Starts renaming the track, pre-filling the buffer with its current name, and takes focus. */
     private void beginRename(int index) {
         Playlist.Music music = this.playlist.get(index);
         if (music == null) return;
@@ -145,6 +177,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         this.setFocused(true);
     }
 
+    /** Stores the stripped buffer text as the track alias via {@link Playlist#setAlias}, then ends the rename. */
     private void commitRename() {
         int index = this.renamingIndex;
         Playlist.Music music = this.playlist != null ? this.playlist.get(index) : null;
@@ -155,6 +188,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         endRename();
     }
 
+    /** Leaves rename mode without saving. */
     private void endRename() {
         this.renamingIndex = -1;
         this.renameBuffer.setLength(0);
@@ -168,6 +202,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return true;
     }
 
+    /** While renaming: Enter commits, Escape cancels, Backspace deletes one code point. Other keys pass through. */
     @Override
     protected boolean onKeyPress(KeyEvent event) {
         if (this.renamingIndex < 0) return false;
@@ -183,6 +218,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return true;
     }
 
+    /** Returns the top offset, within a row, of each button of the left column (up, [play], down). */
     private int[] leftTops() {
         if (!this.withPlay) return new int[] {0, BTN + BTN_VGAP};
         return new int[] {0, BTN + BTN_VGAP, BTN + BTN_VGAP + PLAY_H + BTN_VGAP};
@@ -192,6 +228,12 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return this.withPlay && button == 1 ? PLAY_H : BTN;
     }
 
+    /**
+     * Runs the action of a left-column button: move up, play (play mode only) or move down.
+     *
+     * @param button position in the column, matching {@link #leftTops()}
+     * @return false if the button number is unknown
+     */
     private boolean clickLeftColumn(int button, int index) {
         if (this.withPlay) {
             switch (button) {
@@ -210,6 +252,11 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return true;
     }
 
+    /**
+     * Draws the list background, border and scroll bar, then the visible rows clipped to the list. Also commits a
+     * pending rename when the widget loses focus or its row vanished, and scrolls the current track into view once
+     * after it changes.
+     */
     @Override
     protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
         int x = this.getX();
@@ -239,6 +286,12 @@ final class TrackListWidget extends AbstractSpruceWidget {
         g.disableScissor();
     }
 
+    /**
+     * Draws one row.
+     *
+     * @param mx mouse x for hover effects, or -1 when the mouse is outside the list
+     * @param my mouse y for hover effects, or -1 when the mouse is outside the list
+     */
     private void drawEntry(SpruceGuiGraphics g, Font font, int index, int ex, int ey, int ew, int mx, int my) {
         Playlist.Music music = this.playlist.get(index);
         if (music == null) return;
@@ -276,6 +329,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         drawIconButton(g, GuiIcon.REMOVE, removeX, ey, BTN, mx, my);
     }
 
+    /** Draws the inline rename box with a blinking cursor (500 ms period), showing the tail of long text. */
     private void drawRenameField(SpruceGuiGraphics g, Font font, int x, int y, int w) {
         int h = (int) Math.ceil(font.lineHeight * TEXT_SCALE) + 2;
         g.fill(x - 1, y - 1, x + w, y + h, GuiStyle.LIST_BG);
@@ -295,12 +349,14 @@ final class TrackListWidget extends AbstractSpruceWidget {
         g.pose().popMatrix();
     }
 
+    /** Draws a {@link #BTN}-wide icon button of height {@code h}, highlighted when the mouse is over it. */
     private static void drawIconButton(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, int h, int mx, int my) {
         boolean hovered = HoverTip.inside(mx, my, bx, by, BTN, h);
         g.fill(bx, by, bx + BTN, by + h, hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG);
         icon.draw(g, bx, by, BTN, h);
     }
 
+    /** Draws a 1-pixel rectangle outline inside the given bounds. */
     private static void drawBorder(SpruceGuiGraphics g, int x, int y, int w, int h, int color) {
         g.fill(x, y, x + w, y + 1, color);
         g.fill(x, y + h - 1, x + w, y + h, color);

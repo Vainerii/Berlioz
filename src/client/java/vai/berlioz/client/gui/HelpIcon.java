@@ -5,6 +5,7 @@ import dev.lambdaurora.spruceui.render.SpruceGuiGraphics;
 import dev.lambdaurora.spruceui.widget.AbstractSpruceWidget;
 import net.minecraft.network.chat.Component;
 
+/** Help icon that shows a text tooltip after a hover delay. */
 final class HelpIcon extends AbstractSpruceWidget {
     private final Component text;
 

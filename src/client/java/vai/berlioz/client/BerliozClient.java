@@ -11,6 +11,10 @@ import vai.berlioz.client.network.BerliozClientNetwork;
 import vai.berlioz.client.network.ServerTrustManager;
 import vai.berlioz.client.worldedit.WorldEditTracker;
 
+/**
+ * Client entry point. Loads the config, then registers networking, server trust, music manager,
+ * key bindings, overlay, sound options button and WorldEdit tracking.
+ */
 public class BerliozClient implements ClientModInitializer {
 
 	@Override

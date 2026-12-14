@@ -20,9 +20,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 
 /**
- * text field. Enter confirms when the name is valid.
+ * Modal dialog with a title, a single-line text field and confirm/cancel buttons. The confirm button (and Enter) is
+ * enabled only while the stripped text satisfies the validity predicate. Does not close itself: the confirm callback
+ * is responsible for changing screen.
  */
 final class NameInputScreen extends SpruceScreen {
+    /** Panel width, in GUI units. */
     private static final int PANEL_W = 200;
     private static final int PADDING = GuiStyle.PADDING;
     private static final int FIELD_H = 16;
@@ -35,8 +38,14 @@ final class NameInputScreen extends SpruceScreen {
     private final Consumer<String> onConfirm;
     private SpruceTextFieldWidget field;
     private WideButton confirmButton;
+    /** Current raw field content (not stripped). */
     private String text;
 
+    /**
+     * @param initial   initial field content
+     * @param isValid   tested against the stripped text
+     * @param onConfirm receives the stripped, valid text
+     */
     NameInputScreen(Screen parent, Component title, String initial, Component confirmLabel,
                     Predicate<String> isValid, Consumer<String> onConfirm) {
         super(title);
@@ -47,6 +56,10 @@ final class NameInputScreen extends SpruceScreen {
         this.onConfirm = onConfirm;
     }
 
+    /**
+     * Builds a centered panel holding the accent-colored title line, the focused text field, and side-by-side
+     * confirm and cancel buttons; the confirm button state is refreshed from the current text.
+     */
     @Override
     protected void init() {
         super.init();
@@ -112,6 +125,7 @@ final class NameInputScreen extends SpruceScreen {
         this.minecraft.setScreen(this.parent);
     }
 
+    /** Non-interactive single-line text, truncated to its width by {@link TextFit}. */
     private static final class Line extends AbstractSpruceWidget {
         private final Supplier<Component> text;
         private final int color;

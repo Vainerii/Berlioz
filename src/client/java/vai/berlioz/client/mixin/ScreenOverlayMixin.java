@@ -8,10 +8,11 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vai.berlioz.client.gui.MusicPlayerOverlay;
 
+/** Draws the {@link MusicPlayerOverlay} on top of every screen. */
 @Mixin(Screen.class)
 public abstract class ScreenOverlayMixin {
 
-    // Fires after any screen's full render
+    /** Runs after any screen has rendered (including tooltips and subtitles), so the overlay is drawn last. */
     @Inject(method = "extractRenderStateWithTooltipAndSubtitles", at = @At("RETURN"))
     private void onAfterScreenRender(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         MusicPlayerOverlay.INSTANCE.onScreenRender(graphics, mouseX, mouseY, delta);

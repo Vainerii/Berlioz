@@ -12,16 +12,29 @@ import vai.berlioz.client.music.loader.PlaylistImporter;
 import vai.berlioz.client.music.loader.SavedPlaylists;
 import vai.berlioz.client.music.loader.UrlCleaner;
 
+/**
+ * Shared playlist-editing logic for the playlist screens: adding a URL (single track or importable playlist),
+ * clearing, saving to and loading from {@link SavedPlaylists}. Each action opens dialog screens on top of the
+ * host screen and returns to the host when done.
+ */
 final class PlaylistEditor {
+    /** Value of {@code maxTracks} meaning "no track limit". */
     static final int UNLIMITED = Integer.MAX_VALUE;
 
+    /** Screen restored after every dialog. */
     private final Screen host;
+    /** Supplies the playlist being edited (re-queried on each use, so it may change over time). */
     private final Supplier<Playlist> target;
+    /** Maximum number of tracks the target may hold, or {@link #UNLIMITED}. */
     private final int maxTracks;
+    /** Translation key of the clear-confirmation message; receives the track count as argument. */
     private final String clearMessageKey;
+    /** Run just before the target is cleared or replaced (clear, import replace, load replace). */
     private final Runnable beforeReplace;
+    /** Called with the cleaned URL after a single track was added. */
     private final Consumer<String> afterSingleAdd;
 
+    /** Creates an editor; see the field documentation for the parameters. */
     PlaylistEditor(Screen host, Supplier<Playlist> target, int maxTracks, String clearMessageKey,
             Runnable beforeReplace, Consumer<String> afterSingleAdd) {
         this.host = host;
@@ -32,6 +45,10 @@ final class PlaylistEditor {
         this.afterSingleAdd = afterSingleAdd;
     }
 
+    /**
+     * Handles a URL typed by the user: a plain track URL is added directly, a playlist or video-in-playlist URL
+     * (see {@link PlaylistImporter#detect}) opens the import dialog. Empty input is ignored.
+     */
     void submit(String url) {
         if (url.isEmpty()) return;
         PlaylistImporter.Kind kind = PlaylistImporter.detect(url);
@@ -42,6 +59,7 @@ final class PlaylistEditor {
         }
     }
 
+    /** Asks for confirmation, then clears the target playlist. Does nothing if it is already empty. */
     void askClear() {
         Playlist playlist = this.target.get();
         if (playlist.isEmpty()) return;
@@ -57,6 +75,10 @@ final class PlaylistEditor {
                         new ChoiceScreen.Choice(Component.translatable("berlioz.dialog.cancel"), this::back))));
     }
 
+    /**
+     * Cleans the URL with {@link UrlCleaner} and appends it as a track, unless the playlist is full or the
+     * cleaned URL exceeds {@link UrlCleaner#MAX_URL_LENGTH} (an information dialog is shown instead).
+     */
     private void addSingle(String rawUrl) {
         if (this.target.get().size() >= this.maxTracks) {
             showFull();
@@ -80,6 +102,12 @@ final class PlaylistEditor {
                 List.of(new ChoiceScreen.Choice(Component.translatable("berlioz.dialog.ok"), this::back))));
     }
 
+    /**
+     * Opens the import dialog in a "loading" state and fetches the remote playlist asynchronously.
+     * The result (or error) updates the dialog only if it is still the current screen, i.e. not cancelled.
+     *
+     * @param kind detected kind of the URL; for a video inside a playlist an extra "video only" choice is offered
+     */
     private void openImportDialog(String url, PlaylistImporter.Kind kind) {
         boolean withVideoOnly = kind == PlaylistImporter.Kind.VIDEO_IN_PLAYLIST;
         ChoiceScreen dialog = new ChoiceScreen(this.host,
@@ -103,6 +131,10 @@ final class PlaylistEditor {
                 result.entries().size());
     }
 
+    /**
+     * Appends a note about the track limit to {@code message} when merging or replacing would drop some of the
+     * {@code found} tracks; returns {@code message} unchanged otherwise or when there is no limit.
+     */
     private Component withLimitNote(Component message, int found) {
         if (this.maxTracks == UNLIMITED) return message;
         int mergeKept = Math.min(found, Math.max(0, this.maxTracks - this.target.get().size()));
@@ -112,6 +144,11 @@ final class PlaylistEditor {
                 this.maxTracks, mergeKept, replaceKept));
     }
 
+    /**
+     * Builds the import dialog buttons: merge, replace, optionally "video only", and cancel.
+     * Merge and replace are disabled while {@code result} is null (not fetched yet or fetch failed) and truncate
+     * the entries to the track limit.
+     */
     private List<ChoiceScreen.Choice> importChoices(String url, PlaylistImporter.Result result,
             boolean withVideoOnly) {
         boolean ready = result != null;
@@ -138,6 +175,11 @@ final class PlaylistEditor {
         return choices;
     }
 
+    /**
+     * Asks for a name and saves the target playlist in the root of {@link SavedPlaylists}.
+     * An existing root playlist with that name is overwritten after confirmation; a name used by a root folder is
+     * rejected by the input screen.
+     */
     void askSave() {
         open(new NameInputScreen(this.host, Component.translatable("berlioz.playlists.save.title"), "",
                 Component.translatable("berlioz.playlists.save"),
@@ -163,6 +205,10 @@ final class PlaylistEditor {
                 }));
     }
 
+    /**
+     * Lets the user pick a saved playlist and copies it into the target.
+     * If the target is empty it is replaced directly; otherwise a dialog offers merge, replace or cancel.
+     */
     void askLoad() {
         open(PlaylistPickerScreen.playlists(this.host, Component.translatable("berlioz.playlists.load.title"), item -> {
             String name = item.name();
@@ -191,6 +237,7 @@ final class PlaylistEditor {
         }));
     }
 
+    /** Returns the first {@code room} entries (none if {@code room} is negative), or the list itself if it fits. */
     private static List<PlaylistImporter.Entry> capped(List<PlaylistImporter.Entry> entries, int room) {
         int keep = Math.max(0, Math.min(entries.size(), room));
         return keep == entries.size() ? entries : entries.subList(0, keep);
@@ -200,6 +247,7 @@ final class PlaylistEditor {
         Minecraft.getInstance().setScreen(screen);
     }
 
+    /** Returns to the host screen. */
     private void back() {
         Minecraft.getInstance().setScreen(this.host);
     }

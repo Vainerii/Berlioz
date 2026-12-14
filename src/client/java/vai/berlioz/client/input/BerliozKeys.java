@@ -12,7 +12,7 @@ import vai.berlioz.client.gui.MusicPlaylistScreen;
 import vai.berlioz.client.network.BerliozClientNetwork;
 
 /**
- * Client key bindings.
+ * Client key bindings. Currently a single key (default M) that opens the mod's interface.
  */
 public final class BerliozKeys {
 
@@ -21,6 +21,7 @@ public final class BerliozKeys {
 
     private BerliozKeys() {}
 
+    /** Registers the key mapping and polls it at the end of each client tick. */
     public static void register() {
         KeyMappingHelper.registerKeyMapping(OPEN_PLAYLIST);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -30,6 +31,10 @@ public final class BerliozKeys {
         });
     }
 
+    /**
+     * Opens the screen matching the player's server permissions: playlist screen, else ambient zone screen,
+     * else the settings screen. Does nothing outside a world.
+     */
     private static void openInterface(Minecraft client) {
         if (client.player == null) return;
         Screen parent = client.screen;

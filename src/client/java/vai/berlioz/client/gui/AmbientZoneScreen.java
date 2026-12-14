@@ -12,19 +12,32 @@ import net.minecraft.network.chat.Component;
 import vai.berlioz.client.music.loader.AmbientZoneData;
 import vai.berlioz.client.network.BerliozClientNetwork;
 
+/**
+ * Ambient zone editor page. Hosts a {@link MusicAmbientWidget} full-screen and wires it to
+ * {@link BerliozClientNetwork} (zone list requests, save, delete) and to the vanilla {@code tp} command.
+ * Zones near the player are re-requested periodically while the screen is open.
+ */
 public class AmbientZoneScreen extends SpruceScreen {
 
+    /** Radius in blocks around the player within which zones are requested from the server. */
     private static final int NEARBY_RADIUS = 2000;
-    private static final int TP_REFRESH_TICKS = 10;  // leaves the server time to move the player
-    private static final int REFRESH_TICKS = 100;  // re-request zones every ~5 s
+    /** Ticks to wait after a teleport before re-requesting zones, so the server has time to move the player. */
+    private static final int TP_REFRESH_TICKS = 10;
+    /** Ticks between periodic zone list requests (100 ticks = ~5 s). */
+    private static final int REFRESH_TICKS = 100;
 
     private final Screen parent;
     private MusicAmbientWidget widget;
+    /** Maximum number of tracks in a zone playlist. */
     private static final int MAX_ZONE_TRACKS = 100;
 
+    /** Edit state kept across {@link #rebuildWidgets()} calls. */
     private final ZoneEditState state = new ZoneEditState();
+    /** Ticks since the last zone list request. */
     private int tickCounter = 0;
+    /** Current search text sent as the name filter of zone requests. */
     private String nameFilter = "";
+    /** Remaining ticks before the post-teleport refresh; negative when no refresh is pending. */
     private int refreshAfterTp = -1;
 
     public AmbientZoneScreen(Screen parent) {
@@ -32,6 +45,7 @@ public class AmbientZoneScreen extends SpruceScreen {
         this.parent = parent;
     }
 
+    /** Builds the widget and binds its callbacks, then requests the zone list. */
     @Override
     protected void init() {
         super.init();
@@ -68,6 +82,10 @@ public class AmbientZoneScreen extends SpruceScreen {
         requestZones();
     }
 
+    /**
+     * Runs the post-teleport and periodic zone refreshes, and rebuilds the layout when the number of zones
+     * containing the player changes.
+     */
     @Override
     public void tick() {
         super.tick();
@@ -85,12 +103,14 @@ public class AmbientZoneScreen extends SpruceScreen {
         }
     }
 
+    /** Requests nearby zones matching the name filter; does nothing without the ambient permission. */
     private void requestZones() {
         if (BerliozClientNetwork.hasAmbientPermission()) {
             BerliozClientNetwork.requestZoneList(NEARBY_RADIUS, this.nameFilter);
         }
     }
 
+    /** Teleports the player to a zone's center by sending a {@code tp} command (needs server-side permission). */
     private static void teleportToZone(AmbientZoneData zone) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.getConnection() == null) {
@@ -111,15 +131,17 @@ public class AmbientZoneScreen extends SpruceScreen {
         return false;
     }
 
-    // No background
+    /** Draws nothing so the world stays visible behind the page. */
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float deltaTracker) {}
 
+    /** Closes the page after the widget has handled unsaved changes. */
     @Override
     public void onClose() {
         this.widget.discardChangesThen(() -> this.minecraft.setScreen(this.parent));
     }
 
+    /** Shows a confirm/cancel dialog; both choices return here, and confirming first runs {@code onConfirm}. */
     private void confirm(Component title, Component message, Component confirmLabel, Runnable onConfirm) {
         ChoiceScreen[] dialog = new ChoiceScreen[1];
         dialog[0] = new ChoiceScreen(this, title, message, List.of(

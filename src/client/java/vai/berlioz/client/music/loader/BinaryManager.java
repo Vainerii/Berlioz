@@ -23,51 +23,76 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Manages the yt-dlp + ffmpeg binaries in /berlioz/bin: downloads on demand, updates yt-dlp daily.
- * Some parts of this class has been verified and improved by IA (then double-checked). I don't want to risk anything
- * on the base of me not having enough knowledge on security. This class is critical.
- * Also, I don't have a macOS, so I was not able to test it for this OS, so the macOS parts were generated.
+ * Manages the yt-dlp and ffmpeg binaries in {@code <config>/berlioz/bin}: downloads them on demand, verifies every
+ * download against a SHA-256 checksum, and refreshes yt-dlp daily.
+ * <p>
+ * Security-critical class: parts of it were reviewed and improved with AI assistance (then double-checked).
+ * The macOS code paths were generated and have not been tested on a real macOS machine.
+ * <p>
+ * All members are static; the resolved binary paths are process-wide.
  */
 public class BinaryManager {
 
+    /** Directory holding the downloaded binaries and the update stamp. */
     private static final Path BIN_DIR = FabricLoader.getInstance()
         .getConfigDir().resolve("berlioz").resolve("bin");
 
-    private static final long UPDATE_INTERVAL_MS = 86400000L; // 1 day
+    /** Minimum delay between two yt-dlp refreshes, in milliseconds (1 day). */
+    private static final long UPDATE_INTERVAL_MS = 86400000L;
+    /** File storing the epoch-millisecond timestamp of the last successful yt-dlp refresh. */
     private static final Path UPDATE_STAMP = BIN_DIR.resolve("yt-dlp-last-update.txt");
 
+    /** Base URL of the latest yt-dlp release assets (binaries and SHA2-256SUMS). */
     private static final String YTDLP_BASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
 
     private static final String FFMPEG_WIN_URL =
             "https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip";
     private static final String FFMPEG_WIN_SHA256 =
             "6f58ce889f59c311410f7d2b18895b33c03456463486f3b1ebc93d97a0f54541";
+    /** Pinned Linux ffmpeg archive (BtbN autobuild). */
     // BtbN only keeps month-end autobuilds (~2 years); mid-month daily builds are deleted within days.
     // Always pin a month-end tag, release branch build (n8.1.x) rather than master (N-xxxxx).
     private static final String FFMPEG_LIN_URL =
             "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-linux64-gpl-8.1.tar.xz";
     private static final String FFMPEG_LIN_SHA256 =
             "97ce978979194b5cf7e06a5e68020dbdaa7a4f3294c5452b6a1bc347100dbb79";
-    // Fallback when a pinned Windows/Linux URL is dead: the newest BtbN build that is at least
-    // FALLBACK_MIN_AGE old, so a malicious release has had time to be caught and pulled.
+    /**
+     * GitHub API listing of BtbN releases, used for the fallback when a pinned Windows/Linux URL is dead.
+     * The fallback picks the newest build at least {@link #FALLBACK_MIN_AGE} old, so a malicious release
+     * has had time to be caught and pulled.
+     */
     private static final String BTBN_RELEASES_API =
             "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=100";
+    /** Minimum age of a BtbN release for it to be eligible as fallback. */
     private static final Duration FALLBACK_MIN_AGE = Duration.ofDays(7);
+    /** Required asset-name prefix of a fallback build (pins the ffmpeg release branch). */
     private static final String FALLBACK_PREFIX = "ffmpeg-n8.1";
+    /** Required asset-name suffix of a Windows fallback build. */
     private static final String FALLBACK_WIN_SUFFIX = "-win64-gpl-8.1.zip";
+    /** Required asset-name suffix of a Linux fallback build. */
     private static final String FALLBACK_LIN_SUFFIX = "-linux64-gpl-8.1.tar.xz";
+    /** Pinned macOS ffmpeg archive. There is no fallback for macOS. */
     private static final String FFMPEG_MAC_URL =
             "https://evermeet.cx/ffmpeg/ffmpeg-8.1.2.zip";
     private static final String FFMPEG_MAC_SHA256 =
             "e91df72a1ee7c26606f90dd2dd4dcccc6a75140ff9ea6fdd50faae828b82ba69";
 
 
+    /** Resolved yt-dlp executable, or null until {@link #ensureReady()} has run. */
     private static volatile Path ytdlpPath;
+    /** Resolved ffmpeg executable, or null until {@link #ensureReady()} has run. */
     private static volatile Path ffmpegPath;
 
+    /** Normalized OS name: {@code "windows"}, {@code "macos"} or {@code "linux"}. */
     private static final String OS = BinaryManager.getOs();
 
-    /** Ensures yt-dlp and ffmpeg are present, downloading any missing one. */
+    /**
+     * Ensures yt-dlp and ffmpeg are present, downloading any missing one, then triggers the daily yt-dlp refresh.
+     * Blocking (network and disk I/O): call from a worker thread. Synchronized, so concurrent callers wait for
+     * the first download to finish.
+     *
+     * @throws Exception if a download, checksum verification or extraction fails
+     */
     public static synchronized void ensureReady() throws Exception {
         Files.createDirectories(BIN_DIR);
         if (!BinaryManager.isValid(ytdlpPath)) ytdlpPath = BinaryManager.fetchYtdlp();
@@ -75,9 +100,15 @@ public class BinaryManager {
         BinaryManager.scheduleYtdlpUpdate(ytdlpPath);
     }
 
+    /** Returns the yt-dlp executable, or null if {@link #ensureReady()} has not completed yet. */
     public static Path getYtdlp()  { return ytdlpPath; }
+    /** Returns the ffmpeg executable, or null if {@link #ensureReady()} has not completed yet. */
     public static Path getFfmpeg() { return ffmpegPath; }
 
+    /**
+     * Deletes both binaries and the update stamp, then downloads them again via {@link #ensureReady()}.
+     * Blocking; call from a worker thread.
+     */
     public static synchronized void forceReload() throws Exception {
         Files.deleteIfExists(BIN_DIR.resolve(OS.equals("windows") ? "yt-dlp.exe" : "yt-dlp"));
         Files.deleteIfExists(BIN_DIR.resolve(OS.equals("windows") ? "ffmpeg.exe" : "ffmpeg"));
@@ -87,6 +118,7 @@ public class BinaryManager {
         ensureReady();
     }
 
+    /** Returns the yt-dlp binary, downloading and verifying it first if it is missing or empty. */
     private static Path fetchYtdlp() throws Exception {
         Path dest = BIN_DIR.resolve(OS.equals("windows") ? "yt-dlp.exe" : "yt-dlp");
         if (BinaryManager.isValid(dest)) return dest;
@@ -108,7 +140,9 @@ public class BinaryManager {
 
     /**
      * Downloads the latest yt-dlp to a temp file, verifies it against the SHA-256 published in the
-     * release's SHA2-256SUMS, then moves it into dest. On any mismatch, a SecurityException is thrown.
+     * release's SHA2-256SUMS, then moves it into dest. The temp file is always cleaned up.
+     *
+     * @throws SecurityException if the checksum is missing or does not match
      */
     private static void downloadVerifiedYtdlp(Path dest) throws Exception {
         String filename = ytdlpAssetName();
@@ -124,12 +158,16 @@ public class BinaryManager {
         }
     }
 
+    /**
+     * Returns the ffmpeg binary, downloading it first if it is missing or empty: downloads the OS-specific
+     * archive, verifies its hash, then extracts only the ffmpeg executable.
+     */
     private static Path fetchFfmpeg() throws Exception {
         Path dest = BIN_DIR.resolve(OS.equals("windows") ? "ffmpeg.exe" : "ffmpeg");
         if (BinaryManager.isValid(dest)) return dest;
 
         Path tmp = BIN_DIR.resolve("ffmpeg-dl.tmp");
-        Files.deleteIfExists(tmp); // if a failed download left
+        Files.deleteIfExists(tmp); // remove leftovers of a failed download
         switch (OS) {
             // Each archive is verified against its hash before extraction
             case "windows" -> {
@@ -178,8 +216,13 @@ public class BinaryManager {
     }
 
     /**
-     * Picks the newest BtbN release published at least FALLBACK_MIN_AGE ago that has a matching asset,
-     * then verifies the download against that release's checksums.sha256.
+     * Picks the newest BtbN release published at least {@link #FALLBACK_MIN_AGE} ago (ignoring the rolling
+     * "latest" tag) that has a matching asset and a checksums.sha256, downloads it to dest and verifies it
+     * against that checksum.
+     *
+     * @param assetSuffix required suffix of the asset name (OS-specific)
+     * @throws IOException if no eligible release exists
+     * @throws SecurityException if the checksum is missing or does not match
      */
     private static void downloadFallback(String assetSuffix, Path dest) throws Exception {
         JsonArray releases = JsonParser.parseString(BinaryManager.downloadString(BTBN_RELEASES_API))
@@ -230,6 +273,12 @@ public class BinaryManager {
             "ffmpeg installed from fallback " + assetName + " (published " + bestDate + ")");
     }
 
+    /**
+     * Extracts the first non-directory zip entry whose name equals suffix or ends with "/" + suffix into dest,
+     * overwriting it.
+     *
+     * @throws Exception if no such entry exists
+     */
     private static void extractZipEntry(Path zip, String suffix, Path dest) throws Exception {
         try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry e; (e = zis.getNextEntry()) != null; ) {
@@ -243,7 +292,12 @@ public class BinaryManager {
         throw new Exception("Entry not found : " + suffix);
     }
 
-    // Uses system tar (GNU tar on Linux), since Java has no built-in XZ support.
+    /**
+     * Extracts bin/ffmpeg from a .tar.xz archive into dest by streaming the output of the system tar
+     * (GNU tar on Linux), since Java has no built-in XZ support.
+     *
+     * @throws Exception if tar exits non-zero or the result is empty
+     */
     private static void extractTarXz(Path tarXz, Path dest) throws Exception {
         Process proc = new ProcessBuilder(
             "tar", "-xJOf", tarXz.toString(), "--wildcards", "--no-anchored", "*/bin/ffmpeg"
@@ -256,6 +310,7 @@ public class BinaryManager {
             throw new Exception("tar extraction of ffmpeg failed (exit " + exit + ")");
     }
 
+    /** Downloads url to dest (overwriting), following redirects. Timeouts: 15 s connect, 60 s read. */
     private static void download(String url, Path dest) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
         conn.setInstanceFollowRedirects(true);
@@ -269,6 +324,7 @@ public class BinaryManager {
         }
     }
 
+    /** Downloads url as a UTF-8 string, following redirects. Timeouts: 15 s connect, 30 s read. */
     private static String downloadString(String url) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
         conn.setInstanceFollowRedirects(true);
@@ -282,6 +338,11 @@ public class BinaryManager {
         }
     }
 
+    /**
+     * Checks the file's SHA-256 against expectedHex (case-insensitive). On mismatch, deletes the file.
+     *
+     * @throws SecurityException on mismatch
+     */
     private static void verifySha256(Path file, String expectedHex) throws Exception {
         String actual = BinaryManager.sha256Hex(file);
         if (!actual.equalsIgnoreCase(expectedHex)) {
@@ -301,7 +362,11 @@ public class BinaryManager {
         return HexFormat.of().formatHex(md.digest());
     }
 
-    /** Looks up filename's SHA-256 in a SHA2-256SUMS-format list. */
+    /**
+     * Downloads a SHA2-256SUMS-format list ("hash  filename" per line) and returns filename's SHA-256.
+     *
+     * @throws SecurityException if filename is not listed
+     */
     private static String fetchExpectedHash(String sumsUrl, String filename) throws Exception {
         String sums = BinaryManager.downloadString(sumsUrl);
         for (String line : sums.split("\n")) {
@@ -327,7 +392,12 @@ public class BinaryManager {
         BinaryManager.verifySha256(archive, expectedHash);
     }
 
-    /** Daily verified re-download of yt-dlp */
+    /**
+     * Starts a verified re-download of yt-dlp on a daemon thread ("yt-dlp-update") if the last refresh is older
+     * than {@link #UPDATE_INTERVAL_MS} or unknown, then rewrites the stamp. Returns immediately; failures
+     * in the background thread are silently ignored (the stamp is then not updated, so it retries next time).
+     * The running binary is replaced in place while it may be in use.
+     */
     private static void scheduleYtdlpUpdate(Path ytdlp) {
         try {
             long lastUpdate = Files.exists(UPDATE_STAMP) ? Long.parseLong(Files.readString(UPDATE_STAMP).trim()) : 0L;
@@ -373,6 +443,7 @@ public class BinaryManager {
         } catch (Exception ignored) {}
     }
 
+    /** Returns true if p is non-null, exists and is not empty. */
     private static boolean isValid(Path p) {
         try { return p != null && Files.exists(p) && Files.size(p) > 0; }
         catch (IOException e) { return false; }

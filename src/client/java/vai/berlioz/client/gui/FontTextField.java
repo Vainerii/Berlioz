@@ -8,9 +8,15 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 
+/**
+ * Text field rendered with the Berlioz GUI font. Overrides the cursor drawing so the caret position is measured
+ * with that font instead of the vanilla one.
+ */
 class FontTextField extends SpruceTextFieldWidget {
+    /** Index of the first visible character, captured by the render text provider each frame. */
     private int firstShown = 0;
 
+    /** Creates the field; its text is displayed in the GUI font at scale 1. */
     FontTextField(Position position, int width, int height, Component title) {
         super(position, width, height, title);
         this.setRenderTextProvider((str, first) -> {
@@ -19,10 +25,15 @@ class FontTextField extends SpruceTextFieldWidget {
         });
     }
 
+    /** Wraps the text in a literal component using the GUI font at scale 1. */
     private static Component styled(String s) {
         return Component.literal(s).withStyle(style -> style.withFont(GuiStyle.font(1f)));
     }
 
+    /**
+     * Draws the caret at the cursor column: a thin bar inside the text, or an underscore at the end of the text
+     * (or in an empty field). Nothing is drawn while the field is unfocused.
+     */
     @Override
     protected void drawCursor(SpruceGuiGraphics graphics) {
         if (!this.isFocused()) return;

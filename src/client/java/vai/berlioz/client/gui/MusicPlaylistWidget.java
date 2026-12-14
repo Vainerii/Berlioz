@@ -20,8 +20,16 @@ import java.util.function.DoubleConsumer;
 import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 
-/** Music player widget. */
+/**
+ * Music player panel: transport buttons, random/repeat toggles, radius and fade spinners, seekable progress bar,
+ * the current {@link Playlist} as a {@link TrackListWidget}, and a URL field with editor buttons.
+ * <p>
+ * The widget holds no playback logic. User actions are reported through the public {@code on*} callbacks, and the
+ * owner pushes state back with the {@code apply*} methods, which update the UI without firing callbacks.
+ * All sizes are in GUI units (pixels).
+ */
 public class MusicPlaylistWidget extends SpruceContainerWidget {
+    /** Panel width in GUI units. */
     public static final int WIDTH = GuiStyle.PANEL_WIDTH;
 
     private static final int PADDING = GuiStyle.PADDING;
@@ -32,17 +40,22 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     private static final int RADIUS_FIELD_W = 26;
     private static final int SPIN_BTN_W = 10;
     private static final int SPIN_ROW_GAP = 2;
+    /** Fade increment applied by the spinner buttons, in seconds. */
     private static final float FADE_STEP = 0.5f;
+    /** Maximum fade duration, in seconds. */
     private static final float FADE_MAX = 30f;
     private static final int ADD_BTN_H = GuiStyle.ADD_BUTTON_H;
     private static final int URL_FIELD_H = GuiStyle.URL_FIELD_H;
     private static final float TEXT_SCALE = GuiStyle.TEXT_SCALE;
+    /** Height of the seek rail in the player bar. */
     private static final int SEEK_RAIL_H = 5;
 
 
 
+    /** Playback state shown by the play/pause/stop buttons. */
     public enum PlaybackState { PLAYING, PAUSED, STOPPED }
 
+    /** Repeat setting: none, whole playlist, or single track. */
     public enum RepeatMode { OFF, ALL, ONE }
 
     private final ToggleButton previousBtn;
@@ -62,25 +75,49 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     private PlaybackState playbackState = PlaybackState.STOPPED;
     private RepeatMode repeatMode = RepeatMode.OFF;
     private boolean randomEnabled = false;
+    /** Current radius value, always at least 1. */
     private int radiusValue = 3;
+    /** Current fade duration in seconds, within 0..{@link #FADE_MAX}. */
     private float fadeValue = 1f;
+    /** Set while the code updates a text field, so its changed listener does not fire callbacks. */
     private boolean suppressFieldListener = false;
 
+    /** Fired when the user presses play, pause or stop. */
     public Consumer<PlaybackState> onPlaybackChanged = _ -> { };
+    /** Fired when the user toggles a repeat button. */
     public Consumer<RepeatMode> onRepeatChanged = _ -> { };
+    /** Fired when the user toggles the random button. */
     public Consumer<Boolean> onRandomChanged = _ -> { };
+    /** Fired with the new radius (at least 1) when the user edits it. */
     public IntConsumer onRadiusChanged = _ -> { };
+    /** Fired with the new fade duration in seconds when the user edits it. */
     public Consumer<Float> onFadeChanged = _ -> { };
+    /** Fired when the user presses the previous-track button. */
     public Runnable onPrevious = () -> { };
+    /** Fired when the user presses the next-track button. */
     public Runnable onNext = () -> { };
+    /** Fired with the trimmed, non-empty URL text when the user submits the URL field. */
     public Consumer<String> onAddToPlaylist = _ -> { };
+    /** Fired when the user presses the clear button of the editor row. */
     public Runnable onClearPlaylist = () -> { };
+    /** Fired with the playlist index when the user presses a track's play button. */
     public IntConsumer onPlayTrack = _ -> { };
+    /** Fired with the target position in seconds when the user clicks the seek rail. */
     public DoubleConsumer onSeek = _ -> { };
 
+    /** Fired when the user presses the save button of the editor row. */
     public Runnable onSavePlaylist = () -> { };
+    /** Fired when the user presses the load button of the editor row. */
     public Runnable onLoadPlaylist = () -> { };
 
+    /**
+     * Builds the panel and lays out all children.
+     *
+     * @param height panel height in GUI units; the track list takes the space left between the player bar and the
+     *               URL field
+     * @param initialRadius initial radius, clamped to at least 1
+     * @param initialFade initial fade in seconds, clamped to 0..30
+     */
     public MusicPlaylistWidget(Position position, int height, int initialRadius, float initialFade) {
         super(position, WIDTH, height);
         this.radiusValue = Math.max(1, initialRadius);
@@ -190,6 +227,18 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
                 () -> this.onClearPlaylist.run(), () -> this.onSavePlaylist.run(), () -> this.onLoadPlaylist.run());
     }
 
+    /**
+     * Adds a row made of a label, a numeric text field and a +/- spinner pair.
+     *
+     * @param x row left edge, relative to this panel
+     * @param y row top edge, relative to this panel
+     * @param labelW label width in GUI units
+     * @param filter restricts what the field accepts while typing
+     * @param onValidText called with each non-empty text change; a {@link NumberFormatException} is ignored
+     * @param onInc called when the "+" button is pressed
+     * @param onDec called when the "-" button is pressed
+     * @return the created text field
+     */
     private SpruceTextFieldWidget addSpinRow(int x, int y, int labelW, Component label, String initial,
             Predicate<String> filter, Consumer<String> onValidText, Runnable onInc, Runnable onDec) {
         Font font = Minecraft.getInstance().font;
@@ -221,10 +270,12 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         return field;
     }
 
+    /** Formats a fade duration, omitting the decimal part when it is a whole number. */
     private static String formatFade(float seconds) {
         return seconds == Math.floor(seconds) ? Integer.toString((int) seconds) : Float.toString(seconds);
     }
 
+    /** Sends the trimmed URL field text to {@link #onAddToPlaylist} and clears the field; ignores blank text. */
     private void submitUrl() {
         String url = this.urlField.getText().trim();
         if (url.isEmpty()) {
@@ -234,10 +285,12 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.urlField.setText("");
     }
 
+    /** Displays the given playlist and resets the list scroll position. */
     public void setPlaylist(Playlist playlist) {
         this.playlistView.setPlaylist(playlist);
     }
 
+    /** Highlights the playing track and scrolls it into view; a negative index means no current track. */
     public void setCurrentTrackIndex(int index) {
         this.playlistView.setCurrentIndex(index);
     }
@@ -252,11 +305,13 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
 
     public float getFade() { return this.fadeValue; }
 
+    /** Applies the state from a user click, then fires {@link #onPlaybackChanged}. */
     private void setPlaybackState(PlaybackState state) {
         applyPlaybackState(state);
         this.onPlaybackChanged.accept(state);
     }
 
+    /** Updates the state and button highlights without firing {@link #onPlaybackChanged}. */
     public void applyPlaybackState(PlaybackState state) {
         this.playbackState = state;
         this.playBtn.checked = state == PlaybackState.PLAYING;
@@ -264,27 +319,32 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.stopBtn.checked = state == PlaybackState.STOPPED;
     }
 
+    /** Applies the mode from a user click, then fires {@link #onRepeatChanged}. */
     private void setRepeatMode(RepeatMode mode) {
         applyRepeatMode(mode);
         this.onRepeatChanged.accept(mode);
     }
 
+    /** Updates the mode and button highlights without firing {@link #onRepeatChanged}. */
     public void applyRepeatMode(RepeatMode mode) {
         this.repeatMode = mode;
         this.repeatAllBtn.checked = mode == RepeatMode.ALL;
         this.repeatOneBtn.checked = mode == RepeatMode.ONE;
     }
 
+    /** Applies the flag from a user click, then fires {@link #onRandomChanged}. */
     private void setRandom(boolean enabled) {
         applyRandom(enabled);
         this.onRandomChanged.accept(enabled);
     }
 
+    /** Updates the random flag and button highlight without firing {@link #onRandomChanged}. */
     public void applyRandom(boolean enabled) {
         this.randomEnabled = enabled;
         this.randomBtn.checked = enabled;
     }
 
+    /** Clamps to at least 1, refreshes the text field and fires {@link #onRadiusChanged} if the value changed. */
     private void setRadius(int newValue) {
         int clamped = Math.max(1, newValue);
         if (clamped == this.radiusValue) return;
@@ -295,6 +355,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.onRadiusChanged.accept(clamped);
     }
 
+    /** Clamps to 0..{@link #FADE_MAX}, refreshes the text field and fires {@link #onFadeChanged} if changed. */
     private void setFade(float newValue) {
         float clamped = Math.max(0f, Math.min(FADE_MAX, newValue));
         if (clamped == this.fadeValue) return;
@@ -305,9 +366,12 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         this.onFadeChanged.accept(clamped);
     }
 
+    /** Square icon button that is drawn highlighted while {@link #checked}. */
     private static final class ToggleButton extends AbstractSpruceWidget {
         private final GuiIcon icon;
+        /** Hover tooltip, or null for none. */
         Component tooltip;
+        /** Whether the button is drawn in its active (accent) state. */
         boolean checked = false;
         Runnable onClick = () -> { };
 
@@ -324,6 +388,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             return true;
         }
 
+        /** Draws a bordered square (accent fill and white border when checked), the icon, and the hover tooltip. */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             int x = this.getX();
@@ -331,10 +396,9 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             int w = this.getWidth();
             int h = this.getHeight();
 
-            int bg = this.checked ? GuiStyle.ACCENT : GuiStyle.BTN_BG;
+            int bg =this.checked ? GuiStyle.ACCENT : GuiStyle.BTN_BG;
             int border = this.checked ? 0xffffffff : GuiStyle.BTN_BORDER;
             g.fill(x, y, x + w, y + h, bg);
-            // 1-pixel border
             g.fill(x, y, x + w, y + 1, border);
             g.fill(x, y + h - 1, x + w, y + h, border);
             g.fill(x, y, x + 1, y + h, border);
@@ -347,8 +411,10 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Small "+" or "-" button of a spinner row; its text is drawn at 0.6 scale. */
     private static final class SpinButton extends AbstractSpruceWidget {
         private final String label;
+        /** Hover tooltip, or null for none. */
         Component tooltip;
         Runnable onClick = () -> { };
 
@@ -365,6 +431,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             return true;
         }
 
+        /** Draws a bordered button with its centered character at 0.6 scale, and the hover tooltip. */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             int x = this.getX();
@@ -393,6 +460,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Non-interactive text label drawn at {@link GuiStyle#TEXT_SCALE} with the GUI font. */
     private static final class ScaledLabel extends AbstractSpruceWidget {
         private final Component text;
 
@@ -414,7 +482,12 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         }
     }
 
+    /**
+     * Track title, seek rail and elapsed/remaining times, read live from {@link ExternalMusicManager} on every
+     * render. A click on the rail fires {@link MusicPlaylistWidget#onSeek}.
+     */
     private final class PlayerBar extends AbstractSpruceWidget {
+        /** Track duration in seconds captured at the last render; 0 when unknown (seeking disabled). */
         private float totalSeconds = 0f;
 
         PlayerBar(Position position, int w, int h) {
@@ -433,6 +506,11 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             return true;
         }
 
+        /**
+         * Draws the track name (fitted, or the default name when empty), the seek rail with its progress fill and
+         * handle, and the elapsed time (left) and remaining time (right, "--:--" when the duration is unknown).
+         * Also caches the current duration for click handling.
+         */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             ExternalMusicManager emm = ExternalMusicManager.getInstance();
@@ -470,6 +548,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Draws dim text at {@link #TEXT_SCALE}; when right-aligned, {@code x} is the right edge. */
     private static void drawScaledText(SpruceGuiGraphics g, Font font, String text,
                                        int x, int y, boolean rightAlign) {
         Component c = Component.literal(text).withStyle(s -> s.withFont(GuiStyle.font()));

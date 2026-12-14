@@ -4,15 +4,26 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-
+/**
+ * Ordered, mutable list of {@link Music} entries. Every mutation fires the change callback.
+ * Not thread-safe; only the metadata fields of {@link Music} are volatile.
+ */
 public class Playlist {
 
+    /**
+     * One playlist entry: URL, resolved title, duration and optional user alias.
+     * Instances are created only through {@link Playlist}.
+     */
     public static final class Music {
         private final String url;
+        /** Title resolved from metadata; starts as a name derived from the URL. */
         private volatile String name;
+        /** Duration in seconds, 0 until resolved. */
         private volatile float duration;
+        /** User-defined display name, "" when unset. */
         private volatile String alias = "";
 
+        /** Creates an unresolved entry and starts async metadata resolution; {@code onResolved} runs after it. */
         private Music(String url, Runnable onResolved) {
             this.url = url;
             this.name = OpenALStreamPlayer.nameFromUrl(url);
@@ -24,12 +35,14 @@ public class Playlist {
             });
         }
 
+        /** Creates an entry with already known metadata. */
         private Music(String url, String name, float duration) {
             this.url = url;
             this.name = name;
             this.duration = duration;
         }
 
+        /** Returns the resolved title, ignoring the alias. */
         public String originalName() {
             return name;
         }
@@ -46,10 +59,12 @@ public class Playlist {
             return url;
         }
 
+        /** Returns the alias if set, otherwise the resolved title. */
         public String name() {
             return alias.isEmpty() ? name : alias;
         }
 
+        /** Returns the duration in seconds, 0 if not resolved yet. */
         public float duration() {
             return duration;
         }
@@ -58,6 +73,7 @@ public class Playlist {
     private final List<Music> content = new ArrayList<>();
     private Runnable onChanged = () -> { };
 
+    /** Sets the callback fired after each mutation; null resets it to a no-op. */
     public void setOnChanged(Runnable onChanged) {
         this.onChanged = (onChanged != null) ? onChanged : () -> { };
     }
@@ -66,6 +82,7 @@ public class Playlist {
         addMusic(url, "");
     }
 
+    /** Appends a URL and starts async metadata resolution; the change callback fires again once resolved. */
     public void addMusic(String url, String alias) {
         Music m = new Music(url, this::notifyChanged);
         m.alias = Playlist.cleanAlias(alias);
@@ -77,6 +94,7 @@ public class Playlist {
         addResolved(url, name, duration, "");
     }
 
+    /** Appends an entry with known metadata, without any resolution. Duration is in seconds. */
     public void addResolved(String url, String name, float duration, String alias) {
         Music m = new Music(url, name, duration);
         m.alias = Playlist.cleanAlias(alias);
@@ -84,6 +102,7 @@ public class Playlist {
         notifyChanged();
     }
 
+    /** Appends copies (url, name, duration, alias) of at most {@code limit} first entries of {@code other}. */
     public void addCopies(Playlist other, int limit) {
         int n = Math.min(other.size(), Math.max(0, limit));
         for (int i = 0; i < n; i++) {
@@ -95,6 +114,7 @@ public class Playlist {
         notifyChanged();
     }
 
+    /** Sets the alias of the entry at {@code index} (stripped, null becomes ""); ignored if out of range. */
     public void setAlias(int index, String alias) {
         if (index < 0 || index >= content.size()) return;
         content.get(index).alias = Playlist.cleanAlias(alias);
@@ -105,6 +125,7 @@ public class Playlist {
         return alias == null ? "" : alias.strip();
     }
 
+    /** Appends all imported entries with their known title and duration, firing a single change. */
     public void addResolvedAll(List<PlaylistImporter.Entry> entries) {
         for (PlaylistImporter.Entry e : entries) {
             content.add(new Music(e.url(), e.title(), e.duration()));
@@ -125,6 +146,7 @@ public class Playlist {
         }
     }
 
+    /** Moves the entry one position toward the start; ignored for index 0 or out of range. */
     public void upMusic(int index) {
         if (index > 0 && index < content.size()) {
             Collections.swap(content, index, index - 1);
@@ -132,6 +154,7 @@ public class Playlist {
         }
     }
 
+    /** Moves the entry one position toward the end; ignored for the last index or out of range. */
     public void downMusic(int index) {
         if (index >= 0 && index < content.size() - 1) {
             Collections.swap(content, index, index + 1);
@@ -139,6 +162,7 @@ public class Playlist {
         }
     }
 
+    /** Returns the index of {@code music} by identity, or -1. */
     public int indexOf(Music music) {
         for (int i = 0; i < content.size(); i++) {
             if (content.get(i) == music) return i;
@@ -154,6 +178,7 @@ public class Playlist {
         return content.isEmpty();
     }
 
+    /** Returns the entry at {@code index}, or null if out of range. */
     public Music get(int index) {
         return (index >= 0 && index < content.size()) ? content.get(index) : null;
     }

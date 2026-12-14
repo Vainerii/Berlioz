@@ -8,15 +8,24 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+/**
+ * Small header widget made of a menu button and the menu name. Clicking the button opens the menu through the
+ * {@link BerliozMenu.Opener} callback; the name is only a label.
+ */
 final class MenuHeader extends AbstractSpruceWidget {
+    /** Padding around the content, in GUI units. */
     private static final int PAD = 3;
+    /** Space between the menu button and the name, in GUI units. */
     private static final int GAP = 4;
+    /** Total widget height, in GUI units. */
     static final int HEIGHT = BerliozMenu.BUTTON_SIZE + PAD * 2;
+    /** Vertical space to reserve for the header including a 2-unit margin below it. */
     static final int BELOW = HEIGHT + 2;
 
     private final Component name;
     private final BerliozMenu.Opener onOpen;
 
+    /** Creates the header; its width is computed from the name's rendered width. */
     MenuHeader(Position position, Component name, BerliozMenu.Opener onOpen) {
         super(position);
         this.name = name.copy().withStyle(s -> s.withFont(GuiStyle.font()));
@@ -26,6 +35,7 @@ final class MenuHeader extends AbstractSpruceWidget {
         this.height = HEIGHT;
     }
 
+    /** Returns whether the point lies over the menu button. */
     private boolean onButton(double mx, double my) {
         int bx = this.getX() + PAD;
         int by = this.getY() + PAD;
@@ -39,6 +49,10 @@ final class MenuHeader extends AbstractSpruceWidget {
         return true;
     }
 
+    /**
+     * Draws the bordered header panel, the menu button (hover-highlighted, with the menu icon) and the scaled
+     * mod name to its right, vertically centered.
+     */
     @Override
     protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
         int x = this.getX();
@@ -63,6 +77,7 @@ final class MenuHeader extends AbstractSpruceWidget {
         g.pose().popMatrix();
     }
 
+    /** Draws a 1-unit rectangle outline inside the given bounds. */
     private static void border(SpruceGuiGraphics g, int x, int y, int w, int h, int color) {
         g.fill(x, y, x + w, y + 1, color);
         g.fill(x, y + h - 1, x + w, y + h, color);

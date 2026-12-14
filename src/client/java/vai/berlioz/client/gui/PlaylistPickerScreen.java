@@ -11,18 +11,25 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import vai.berlioz.client.music.loader.SavedPlaylists;
 
-// Browses the saved playlists: picks a playlist (load) or a destination folder (move)
+/**
+ * Modal picker over the saved playlists. In playlist mode a click on a playlist picks it (e.g. to load it); in folder
+ * mode only folders are listed and a "move here" button picks the highlighted folder or the current one.
+ * Double-click enters a folder or goes up. Does not close itself: the callback is responsible for changing screen.
+ */
 final class PlaylistPickerScreen extends SpruceScreen {
+    /** Panel width, in GUI units. */
     private static final int PANEL_W = 200;
     private static final int PADDING = GuiStyle.PADDING;
     private static final int BTN_H = 16;
     private static final int GAP = 4;
+    /** Preferred list height, in GUI units; reduced on small windows. */
     private static final int LIST_H = 160;
 
     private final Screen parent;
     private final boolean folderMode;
     private final Consumer<SavedPlaylists.Item> onPick;
     private final PlaylistBrowser browser;
+    /** Folder highlighted by a single click in folder mode, or null (then the current folder is the target). */
     private SavedPlaylists.Item selectedFolder = null;
 
     private PlaylistPickerScreen(Screen parent, Component title, boolean folderMode,
@@ -34,14 +41,21 @@ final class PlaylistPickerScreen extends SpruceScreen {
         this.browser = new PlaylistBrowser(item -> !folderMode || item.isFolder());
     }
 
+    /** Creates a picker listing folders and playlists; {@code onPick} receives the clicked playlist. */
     static PlaylistPickerScreen playlists(Screen parent, Component title, Consumer<SavedPlaylists.Item> onPick) {
         return new PlaylistPickerScreen(parent, title, false, onPick);
     }
 
+    /** Creates a folder-only picker; {@code onPick} receives the highlighted folder, else the current one. */
     static PlaylistPickerScreen folders(Screen parent, Component title, Consumer<SavedPlaylists.Item> onPick) {
         return new PlaylistPickerScreen(parent, title, true, onPick);
     }
 
+    /**
+     * Builds a centered panel with the {@link PlaylistBrowser} path line and a list of the current folder. A single
+     * click picks a playlist, or highlights a folder (folder mode); a double click enters a folder or goes up.
+     * Below: "move here" and cancel buttons in folder mode, or just cancel otherwise.
+     */
     @Override
     protected void init() {
         super.init();

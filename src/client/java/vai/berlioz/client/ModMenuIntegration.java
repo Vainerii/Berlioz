@@ -17,6 +17,10 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 
+/**
+ * Mod Menu entry point that builds the YACL settings screen (General, Player, Streaming categories)
+ * bound to {@link BerliozConfig}. Changes are saved through {@link BerliozConfig#HANDLER}.
+ */
 public class ModMenuIntegration implements ModMenuApi {
 
     private static final Component title = Component.translatable("berlioz.config.title");
@@ -61,6 +65,12 @@ public class ModMenuIntegration implements ModMenuApi {
         return ModMenuIntegration::createConfigScreen;
     }
 
+    /**
+     * Builds the settings screen. Also called directly by the key binding as a fallback when the player
+     * has no playlist or ambient permission.
+     *
+     * @param parent screen to return to when closed
+     */
     public static Screen createConfigScreen(Screen parent) {
         BerliozConfig cfg = BerliozConfig.get();
         BerliozConfig def = BerliozConfig.HANDLER.defaults();
@@ -146,6 +156,7 @@ public class ModMenuIntegration implements ModMenuApi {
         return yacl.generateScreen(parent);
     }
 
+    /** Builds a 0..100% volume slider (0..1 internally, step 0.01). */
     private static Option<Float> volume(Component name, float def, Supplier<Float> getter, Consumer<Float> setter) {
         return Option.<Float>createBuilder()
                 .name(name)
@@ -191,6 +202,7 @@ public class ModMenuIntegration implements ModMenuApi {
         return Component.translatable("berlioz.config.category.general.typeface." + typeface.id());
     }
 
+    /** Re-downloads/reloads the external binaries on a daemon thread; failures are swallowed. */
     private static void reloadBinaries() {
         Thread t = new Thread(() -> {
             try {
@@ -201,6 +213,7 @@ public class ModMenuIntegration implements ModMenuApi {
         t.start();
     }
 
+    /** Clears the yt-dlp resolution cache kept for the current session. */
     private static void clearSessionCache() {
         YtDlpPlayer.clearCache();
     }

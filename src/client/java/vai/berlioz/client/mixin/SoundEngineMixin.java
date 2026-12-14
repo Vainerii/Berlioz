@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
 
+/** Notifies {@link ExternalMusicManager} after the vanilla sound engine reloads (e.g. resource reload). */
 @Mixin(SoundEngine.class)
 public class SoundEngineMixin {
 

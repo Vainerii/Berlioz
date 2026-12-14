@@ -19,10 +19,13 @@ public class ExternalMusicManager {
     private final MusicChannel music = new MusicChannel("music");
     // private final MusicChannel sfx = new MusicChannel("sfx");
 
+    /** Invoked when the current track plays to its end. Wired by {@link PlaylistPlayer}. */
     public Runnable onTrackFinished = () -> { };
 
+    /** Invoked when loading or streaming the current track fails. Wired by {@link PlaylistPlayer}. */
     public Runnable onTrackError = () -> { };
 
+    /** Invoked when a track actually starts producing audio. */
     public Runnable onTrackStarted = () -> { };
 
     private ExternalMusicManager() {
@@ -31,10 +34,12 @@ public class ExternalMusicManager {
         music.onTrackStarted = () -> onTrackStarted.run();
     }
 
+    /** Returns the singleton instance. */
     public static ExternalMusicManager getInstance() {
         return INSTANCE;
     }
 
+    /** Returns the music channel (the only channel currently in use). */
     public MusicChannel music() {
         return music;
     }
@@ -43,6 +48,10 @@ public class ExternalMusicManager {
     //     return sfx;
     // }
 
+    /**
+     * Registers the end-of-client-tick hook that ticks the music channel and, when
+     * {@code coverMcSounds} is enabled, silences vanilla music while a Berlioz track is active.
+     */
     public static void register() {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             INSTANCE.music.tick();
@@ -51,6 +60,10 @@ public class ExternalMusicManager {
         });
     }
 
+    /**
+     * Warms up a URL ahead of playback: caches the stream for YouTube/SoundCloud (yt-dlp) or resolves
+     * metadata for direct links. Does nothing if the origin is disabled in the config.
+     */
     public void preload(String url) {
         if (!isOriginAllowed(url)) return;
         switch (MusicOrigin.of(url)) {
@@ -62,21 +75,32 @@ public class ExternalMusicManager {
         }
     }
 
+    /** Re-initializes the OpenAL state of the music channel after Minecraft reloads its sound engine. */
     public void handleSoundEngineReload() {
         LOGGER.info("MC sound engine reloaded - reinitializing OpenAL.");
         music.onSoundEngineReload();
         // sfx.onSoundEngineReload();
     }
 
+    /**
+     * Starts a track on the music channel.
+     *
+     * @param offsetSeconds start position in seconds
+     * @param fadeSeconds   fade-in duration in seconds
+     * @param title         display title, may be empty
+     * @param onError       receives an error message if loading fails
+     */
     public void loadAt(String url, float offsetSeconds, MusicChannel.Bus bus, float fadeSeconds, String title,
             Consumer<String> onError) {
         music.loadAt(url, offsetSeconds, bus, fadeSeconds, title, onError);
     }
 
+    /** Fades the music out using the channel's default fade, then stops it. */
     public void fadeOutAndStop() {
         music.fadeOutAndStop();
     }
 
+    /** Fades the music out over {@code fadeSeconds} seconds, then stops it. */
     public void fadeOutAndStop(float fadeSeconds) {
         music.fadeOutAndStop(fadeSeconds);
     }
@@ -93,14 +117,17 @@ public class ExternalMusicManager {
         music.stop();
     }
 
+    /** Seeks the current track to {@code seconds}. */
     public void setTime(float seconds) {
         music.setTime(seconds);
     }
 
+    /** Returns the playback position in seconds. */
     public float getTime() {
         return music.getTime();
     }
 
+    /** Returns the track duration in seconds. */
     public float getDuration() {
         return music.getDuration();
     }
@@ -113,6 +140,7 @@ public class ExternalMusicManager {
         return music.getTrackUrl();
     }
 
+    /** Sets the user volume slider gain. */
     public void setSliderGain(float gain) {
         music.setSliderGain(gain);
     }
@@ -129,6 +157,7 @@ public class ExternalMusicManager {
         return music.isMuted();
     }
 
+    /** Returns the duration in seconds of the last track that finished playing. */
     public float getLastFinishedDuration() {
         return music.getLastFinishedDuration();
     }
@@ -137,10 +166,12 @@ public class ExternalMusicManager {
         return music.isActive();
     }
 
+    /** Returns the bus the current track was started on. */
     public MusicChannel.Bus currentBus() {
         return music.getBus();
     }
 
+    /** Returns whether {@code url} is an http(s) URL whose origin is enabled in {@link BerliozConfig}. */
     static boolean isOriginAllowed(String url) {
         if (!MusicOrigin.isHttp(url)) return false;
         BerliozConfig cfg = BerliozConfig.get();
@@ -151,6 +182,7 @@ public class ExternalMusicManager {
         };
     }
 
+    /** Creates the player matching the URL origin: yt-dlp for YouTube/SoundCloud, direct streaming otherwise. */
     static MusicSourcePlayer createPlayer(String url, Consumer<String> onError) {
         MusicOrigin origin = MusicOrigin.of(url);
         LOGGER.debug("{} player selected.", origin);

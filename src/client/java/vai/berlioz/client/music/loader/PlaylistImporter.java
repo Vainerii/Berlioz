@@ -11,12 +11,18 @@ import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Detects playlist links (YouTube, SoundCloud sets) and lists their tracks by running yt-dlp
+ * ({@link BinaryManager}) in flat-playlist mode.
+ */
 public final class PlaylistImporter {
     private static final Logger LOGGER = LoggerFactory.getLogger("Berlioz/PlaylistImport");
+    /** Maximum number of tracks requested from yt-dlp. */
     private static final int MAX_ENTRIES = 500;
-    // Placeholders yt-dlp lists for entries that can't be played
+    /** Placeholder titles yt-dlp lists for entries that cannot be played; such entries are skipped. */
     private static final Set<String> UNAVAILABLE_TITLES = Set.of("[Private video]", "[Deleted video]");
 
+    /** Shape of a link as far as playlists are concerned. */
     public enum Kind {
         /** Single track, not a playlist. */
         NONE,
@@ -26,7 +32,7 @@ public final class PlaylistImporter {
         VIDEO_IN_PLAYLIST
     }
 
-    /** One playlist track. */
+    /** One track of an imported playlist; {@code duration} is in seconds, 0 when unknown. */
     public static final class Entry {
         private final String url;
         private final String title;
@@ -51,7 +57,7 @@ public final class PlaylistImporter {
         }
     }
 
-    /** A listed playlist. */
+    /** Outcome of listing a playlist: its title and its (non-empty) tracks. */
     public static final class Result {
         private final String title;
         private final List<Entry> entries;
@@ -73,7 +79,11 @@ public final class PlaylistImporter {
 
     private PlaylistImporter() {}
 
-    /** Classifies a link from its shape only (YouTube list= links, SoundCloud sets). */
+    /**
+     * Classifies a link from its shape only, without network access: YouTube links with a {@code list}
+     * parameter ({@link Kind#VIDEO_IN_PLAYLIST} if they also point to a video) and SoundCloud {@code /sets/}
+     * links. Anything else, including unparsable input, is {@link Kind#NONE}.
+     */
     public static Kind detect(String url) {
         URI uri;
         try {
@@ -97,8 +107,10 @@ public final class PlaylistImporter {
     }
 
     /**
-     * Lists the playlist's tracks on a background thread (up to MAX_ENTRIES). Callbacks run on the
-     * render thread.
+     * Lists the playlist's tracks on a daemon background thread (up to {@link #MAX_ENTRIES}).
+     * Exactly one of the callbacks is invoked, on the Minecraft client thread.
+     *
+     * @param onError receives the failure message (never null)
      */
     public static void fetch(String url, Consumer<Result> onDone, Consumer<String> onError) {
         Thread t = new Thread(() -> {
@@ -115,6 +127,12 @@ public final class PlaylistImporter {
         t.start();
     }
 
+    /**
+     * Blocking: runs yt-dlp with one tab-separated line per entry (playlist title, URL, duration, title) and
+     * parses its output. Unavailable entries are skipped and "NA" values treated as unknown.
+     *
+     * @throws Exception if yt-dlp cannot run or no playable track is found
+     */
     private static Result list(String url) throws Exception {
         BinaryManager.ensureReady();
         Process ytdlp = new ProcessBuilder(
@@ -155,6 +173,7 @@ public final class PlaylistImporter {
         return new Result(playlistTitle, entries);
     }
 
+    /** Returns the raw (not decoded) value of a query parameter, "" if it has no value, null if absent. */
     private static String queryParam(URI uri, String name) {
         String query = uri.getRawQuery();
         if (query == null) return null;

@@ -26,26 +26,56 @@ import vai.berlioz.client.music.loader.PlaylistPlayer;
 import vai.berlioz.network.BerliozPayload;
 import vai.berlioz.network.MessageType;
 
+/**
+ * Client side of the {@code berlioz:main} plugin-message protocol.
+ *
+ * <p>Every packet is a single {@link BerliozPayload} whose data is {@code [byte type][body]} (see
+ * {@link MessageType}). Bodies are {@link DataOutputStream} encoded, except a few raw UTF-8 ones, and new
+ * fields are only appended at the end as optional trailing fields so older peers stay compatible.
+ * Incoming messages are dispatched to registered {@link Handler}s on the client thread; outgoing ones are
+ * silently dropped when the server does not support the channel.
+ */
 public final class BerliozClientNetwork {
     private static final Logger LOGGER = LoggerFactory.getLogger("berlioz/net");
     private static final Map<Byte, Handler> HANDLERS = new HashMap<>();
     private static final byte[] EMPTY = new byte[0];
 
+    /** Whether the server lets this player broadcast playlists; reset on join, set by PERMISSION. */
     private static volatile boolean playlistPermission = false;
+    /** Whether the server lets this player edit ambient zones; reset on join, set by PERMISSION. */
     private static volatile boolean ambientPermission = false;
-    // Old servers do not know PLAYBACK_STARTED
+    /** Whether the server advertised the PLAYBACK_STARTED feature bit in PERMISSION (old servers do not). */
     private static volatile boolean serverKnowsPlaybackStarted = false;
 
+    /** Last zone list received from the server (ZONE_LIST); empty until then. */
     private static volatile List<AmbientZoneData> ambientZones = List.of();
+    /** Zones containing the player at the time of the last ZONE_LIST. */
     private static volatile List<AmbientZoneRef> zonesHere = List.of();
+    /** Callback run (on the client thread) after each ZONE_LIST; never null. */
     private static Runnable onZoneListUpdated = () -> { };
 
+    /** Handles the body of one incoming message type. */
     public interface Handler {
+        /**
+         * Called on the client thread.
+         *
+         * @param body message body, without the leading type byte
+         */
         void handle(Minecraft client, byte[] body);
     }
 
     private BerliozClientNetwork() {}
 
+    /**
+     * Registers the payload type, the incoming-message dispatcher, the join/disconnect hooks, every
+     * server-to-client handler, and wires {@link PlaylistPlayer} and {@link ExternalMusicManager} callbacks
+     * to the outgoing broadcast messages.
+     *
+     * <p>On join, permissions and trust state are reset and a HELLO carrying {@code modVersion} is sent if
+     * the server supports the channel.
+     *
+     * @param modVersion mod version string sent in HELLO
+     */
     public static void init(String modVersion) {
         PayloadTypeRegistry.serverboundPlay().register(BerliozPayload.TYPE, BerliozPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(BerliozPayload.TYPE, BerliozPayload.CODEC);
@@ -181,26 +211,43 @@ public final class BerliozClientNetwork {
         };
     }
 
+    /** Registers (or replaces) the handler for a {@link MessageType} byte. */
     public static void registerReceiver(byte type, Handler handler) {
         HANDLERS.put(type, handler);
     }
 
+    /** Returns whether the current server accepts the Berlioz channel (i.e. runs Berlioz_Server). */
     public static boolean isServerSupported() {
         return ClientPlayNetworking.canSend(BerliozPayload.TYPE);
     }
 
+    /** Returns whether the server granted this player the playlist (DJ broadcast) permission. */
     public static boolean hasPlaylistPermission() {
         return playlistPermission;
     }
 
+    /** Returns whether the server granted this player the ambient-zone permission. */
     public static boolean hasAmbientPermission() {
         return ambientPermission;
     }
 
+    /**
+     * Asks the server to relay a CACHE_ORDER for {@code url} to nearby players so they preload it.
+     *
+     * @param radius relay radius in blocks
+     */
     public static void requestCache(String url, int radius) {
         send(MessageType.CACHE_REQUEST, radiusUrlBody(url, radius));
     }
 
+    /**
+     * Tells the server to start broadcasting a track to players around the sender (BROADCAST_START).
+     *
+     * @param radius   broadcast radius in blocks
+     * @param fade     fade duration in seconds
+     * @param duration track length in seconds; values {@code <= 0} are sent as -1 (unknown)
+     * @param title    alias to display, or "" to use the track's own title
+     */
     public static void broadcastStart(String url, int radius, float fade, float duration, String title) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
@@ -215,6 +262,13 @@ public final class BerliozClientNetwork {
         send(MessageType.BROADCAST_START, baos.toByteArray());
     }
 
+    /**
+     * Reports to the server that this client really started playing the track it is broadcasting
+     * (PLAYBACK_STARTED, with the current position in seconds).
+     *
+     * <p>Does nothing if the server did not advertise the feature, or if the current track is not a DJ-bus
+     * track being broadcast by this player.
+     */
     private static void reportPlaybackStarted() {
         ExternalMusicManager mgr = ExternalMusicManager.getInstance();
         String url = mgr.getTrackUrl();
@@ -238,21 +292,30 @@ public final class BerliozClientNetwork {
         send(MessageType.BROADCAST_RESUME, EMPTY);
     }
 
+    /** Sends BROADCAST_STOP; {@code fade} is the fade-out in seconds. */
     public static void broadcastStop(float fade) {
         send(MessageType.BROADCAST_STOP, ByteBuffer.allocate(Float.BYTES).putFloat(fade).array());
     }
 
+    /** Sends BROADCAST_SEEK; both {@code offsetSeconds} (new position) and {@code fade} are in seconds. */
     public static void broadcastSeek(float offsetSeconds, float fade) {
         send(MessageType.BROADCAST_SEEK, ByteBuffer.allocate(Float.BYTES * 2)
                 .putFloat(offsetSeconds).putFloat(fade).array());
     }
 
+    /** Reads a trailing optional float, returning {@code fallback} if fewer than 4 bytes remain. */
     private static float readOptionalFloat(DataInputStream in, float fallback) throws IOException {
         return in.available() >= Float.BYTES ? in.readFloat() : fallback;
     }
 
     // Ambient zones
 
+    /**
+     * Requests the ambient zones around the player (ZONE_LIST_REQUEST); the answer arrives as ZONE_LIST.
+     *
+     * @param radius     search radius in blocks
+     * @param nameFilter name filter applied by the server; interpretation is server-side
+     */
     public static void requestZoneList(int radius, String nameFilter) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
@@ -264,10 +327,15 @@ public final class BerliozClientNetwork {
         send(MessageType.ZONE_LIST_REQUEST, baos.toByteArray());
     }
 
-    // Client->server packets are capped at 32767 bytes by Minecraft
+    /** Maximum serverbound body size in bytes; Minecraft caps client-to-server packets at 32767 bytes. */
     private static final int MAX_SERVERBOUND_BODY = 32000;
 
-    /** Sends the zone; false (nothing sent) if it is too big for one packet */
+    /**
+     * Sends a zone to create or update (ZONE_SAVE). A null {@link AmbientZoneData#id()} asks the server to
+     * create a new zone. Aliases are appended after the URLs, so an older server ignores them.
+     *
+     * @return false (nothing sent) if the zone is too big for one packet or cannot be encoded
+     */
     public static boolean saveZone(AmbientZoneData zone) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
@@ -301,6 +369,7 @@ public final class BerliozClientNetwork {
         return true;
     }
 
+    /** Sends the zone ids ordered from highest to lowest priority (ZONE_PRIORITY). */
     public static void sendZonePriority(List<UUID> topToBottom) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
@@ -319,24 +388,42 @@ public final class BerliozClientNetwork {
         send(MessageType.ZONE_DELETE, uuidBody(id));
     }
 
+    /**
+     * Tells the server a track ended (or should be re-evaluated) on this client so it can send the next one
+     * (ASK_NEXT). Sends the last finished track's duration in seconds, or -1 if unknown.
+     */
     public static void askNext() {
         float duration = ExternalMusicManager.getInstance().getLastFinishedDuration();
         send(MessageType.ASK_NEXT, ByteBuffer.allocate(Float.BYTES).putFloat(duration > 0f ? duration : -1f)
                 .array());
     }
 
+    /** Returns the last zone list received from the server (immutable snapshot, empty before the first one). */
     public static List<AmbientZoneData> getAmbientZones() {
         return ambientZones;
     }
 
+    /** Returns the zones that contained the player when the last zone list was sent. */
     public static List<AmbientZoneRef> getZonesHere() {
         return zonesHere;
     }
 
+    /** Sets the single callback run on the client thread after each ZONE_LIST; null clears it. */
     public static void setZoneListListener(Runnable listener) {
         onZoneListUpdated = (listener != null) ? listener : () -> { };
     }
 
+    /**
+     * Decodes a ZONE_LIST body.
+     *
+     * <p>Layout: {@code [int count]} zones of {@code [UUID][UTF name][6 int corners][int n][n UTF urls]},
+     * then optional trailing blocks, each present only if bytes remain: per-zone alias lists
+     * ({@code [int n][n UTF]}, aligned with the zones), then the zones containing the player
+     * ({@code [int n]} of {@code [UUID][UTF name]}).
+     *
+     * @param here filled with the zones containing the player
+     * @return the decoded zones; on a malformed packet, whatever was decoded before the error
+     */
     private static List<AmbientZoneData> decodeZoneList(byte[] body, List<AmbientZoneRef> here) {
         List<AmbientZoneData> out = new ArrayList<>();
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(body))) {
@@ -384,6 +471,7 @@ public final class BerliozClientNetwork {
                 .array();
     }
 
+    /** Encodes {@code [int radius (big-endian)][raw UTF-8 url]}, the CACHE_REQUEST body (no length prefix). */
     private static byte[] radiusUrlBody(String url, int radius) {
         byte[] urlBytes = url.getBytes(StandardCharsets.UTF_8);
         byte[] body = new byte[Integer.BYTES + urlBytes.length];
@@ -395,6 +483,7 @@ public final class BerliozClientNetwork {
         return body;
     }
 
+    /** Frames and sends a message to the server; does nothing (debug log) if the channel is unsupported. */
     public static void send(byte type, byte[] body) {
         if (!isServerSupported()) {
             LOGGER.debug("Cannot send Berlioz message");

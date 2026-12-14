@@ -18,19 +18,32 @@ import vai.berlioz.client.ModMenuIntegration;
 import vai.berlioz.client.network.BerliozClientNetwork;
 
 /**
- * Burger menu on every Berlioz page
+ * Burger menu shown on every Berlioz page: a popup listing the other pages and the config screen.
  */
 final class BerliozMenu {
+    /** Side of the square burger button, in GUI units. */
     static final int BUTTON_SIZE = 16;
 
+    /** Berlioz pages reachable from the menu. */
     enum Page { DJ, AMBIENT, PLAYLISTS }
 
+    /** Callback invoked with the screen position of the burger button when it is clicked. */
     interface Opener {
         void open(int x, int y);
     }
 
     private BerliozMenu() {}
 
+    /**
+     * Opens the menu popup over {@code host}, listing every page except {@code current} plus the config entry.
+     * The DJ and ambient entries are enabled only with the matching server permission.
+     *
+     * @param host   screen drawn behind the popup and restored when it closes
+     * @param root   screen the opened pages return to when closed
+     * @param x      preferred left of the popup, clamped to the window
+     * @param y      preferred top of the popup, clamped to the window
+     * @param guard  receives the page switch so the caller can intercept it (e.g. to confirm discarding changes)
+     */
     static void open(Screen host, Screen root, Page current, int x, int y, Consumer<Runnable> guard) {
         Minecraft mc = Minecraft.getInstance();
         List<ChoiceScreen.Choice> items = new ArrayList<>();
@@ -53,13 +66,19 @@ final class BerliozMenu {
         mc.setScreen(new MenuScreen(host, x, y, items));
     }
 
+    /** Popup screen that renders {@code host} underneath and a panel of buttons on top. */
     private static final class MenuScreen extends SpruceScreen {
+        /** Panel width, in GUI units. */
         private static final int WIDTH = 130;
+        /** Height of one entry, in GUI units. */
         private static final int ITEM_H = 16;
+        /** Vertical gap between entries, in GUI units. */
         private static final int GAP = 2;
+        /** Inner padding of the panel, in GUI units. */
         private static final int PADDING = 3;
 
         private final Screen host;
+        /** Preferred top-left of the panel; clamped to the window in {@link #init()}. */
         private final int x;
         private final int y;
         private final List<ChoiceScreen.Choice> items;
@@ -72,6 +91,10 @@ final class BerliozMenu {
             this.items = items;
         }
 
+        /**
+         * Re-lays out the host if the window size differs, then builds the panel. Choosing an entry runs its action,
+         * then returns to the host unless the action opened another screen.
+         */
         @Override
         protected void init() {
             super.init();
@@ -96,16 +119,19 @@ final class BerliozMenu {
             this.addRenderableWidget(panel);
         }
 
+        /** Draws nothing; the host screen is drawn in {@link #extractRenderState}. */
         @Override
         public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         }
 
+        /** Draws the host with no mouse position (no hover), then the panel. */
         @Override
         public void extractRenderState(SpruceGuiGraphics graphics, int mouseX, int mouseY, float delta) {
             this.host.extractRenderState(graphics.vanilla(), -1, -1, delta);
             super.extractRenderState(graphics, mouseX, mouseY, delta);
         }
 
+        /** A click outside the panel closes the menu. */
         @Override
         public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
             if (super.mouseClicked(event, doubleClick)) return true;

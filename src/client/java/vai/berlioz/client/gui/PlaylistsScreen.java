@@ -19,8 +19,14 @@ import net.minecraft.network.chat.Style;
 import vai.berlioz.client.music.loader.Playlist;
 import vai.berlioz.client.music.loader.SavedPlaylists;
 
+/**
+ * Playlist management screen. The left panel browses saved playlists and folders (create, rename, duplicate, move,
+ * delete); the center panel edits the tracks of the selected playlist and saves it on every change.
+ */
 public class PlaylistsScreen extends SpruceScreen {
+    /** Width of the center (track editor) panel, in GUI units. */
     private static final int CENTER_W = 300;
+    /** Height reserved at the top of the screen for the title, in GUI units. */
     private static final int TITLE_H = 20;
     private static final int GAP = 8;
     private static final int PADDING = GuiStyle.PADDING;
@@ -29,7 +35,9 @@ public class PlaylistsScreen extends SpruceScreen {
 
     private final Screen parent;
     private final PlaylistBrowser browser = new PlaylistBrowser(_ -> true);
+    /** Item selected in the browser list, or null; may be a folder. */
     private SavedPlaylists.Item selectedItem = null;
+    /** Loaded playlist of {@link #selectedItem}; null when nothing or a folder is selected. */
     private Playlist selected = null;
 
     public PlaylistsScreen(Screen parent) {
@@ -37,6 +45,12 @@ public class PlaylistsScreen extends SpruceScreen {
         this.parent = parent;
     }
 
+    /**
+     * Builds the layout: the {@link MenuHeader}; a left panel with the browser path line, the folder list and a 2x3
+     * grid of action buttons (new, new folder, rename, duplicate, move, delete; enabled according to the
+     * selection); and, when a playlist is selected, a center panel with its title, {@link TrackListWidget}, URL
+     * field and add row. Without a playlist selected the center panel shows a "pick one" hint.
+     */
     @Override
     protected void init() {
         super.init();
@@ -128,6 +142,10 @@ public class PlaylistsScreen extends SpruceScreen {
         this.addRenderableWidget(root);
     }
 
+    /**
+     * Selects an item and rebuilds the widgets. For a playlist, loads it from disk and registers a change listener
+     * that saves it back on the client thread.
+     */
     private void select(SavedPlaylists.Item item) {
         this.selectedItem = item;
         this.selected = null;
@@ -145,6 +163,7 @@ public class PlaylistsScreen extends SpruceScreen {
         this.rebuildWidgets();
     }
 
+    /** Refreshes the current folder listing and selects the entry equal to {@code item}, or clears the selection. */
     private void reselect(SavedPlaylists.Item item) {
         this.browser.refresh();
         for (SavedPlaylists.Item fresh : SavedPlaylists.children(this.browser.current())) {
@@ -156,6 +175,7 @@ public class PlaylistsScreen extends SpruceScreen {
         clearSelection();
     }
 
+    /** Returns whether {@code name} is non-empty and unused in the current folder, ignoring {@code except}. */
     private boolean isFreeName(String name, SavedPlaylists.Item except) {
         return !name.isEmpty() && !SavedPlaylists.nameTaken(this.browser.current(), name, except);
     }
@@ -199,6 +219,10 @@ public class PlaylistsScreen extends SpruceScreen {
                 }));
     }
 
+    /**
+     * Opens a folder picker to move the selected item. Moving into the current folder is a no-op; moving a folder
+     * into itself or onto a taken name is refused with a dialog.
+     */
     private void askMove() {
         SavedPlaylists.Item current = this.selectedItem;
         SavedPlaylists.Item from = this.browser.current();
@@ -229,6 +253,10 @@ public class PlaylistsScreen extends SpruceScreen {
                         () -> this.minecraft.setScreen(this)))));
     }
 
+    /**
+     * Opens a confirmation dialog (folder or playlist wording) for deleting the selected item; confirming deletes
+     * it, clears the selection and returns to this screen.
+     */
     private void askDelete() {
         SavedPlaylists.Item current = this.selectedItem;
         Component title;
@@ -270,6 +298,7 @@ public class PlaylistsScreen extends SpruceScreen {
         this.minecraft.setScreen(this.parent);
     }
 
+    /** Bordered background rectangle. */
     private static final class Panel extends AbstractSpruceWidget {
         Panel(Position position, int w, int h) {
             super(position);
@@ -291,6 +320,7 @@ public class PlaylistsScreen extends SpruceScreen {
         }
     }
 
+    /** Non-interactive single-line text, optionally centered, truncated to its width by {@link TextFit}. */
     private static final class Label extends AbstractSpruceWidget {
         private final boolean centered;
         private final Supplier<Component> text;
@@ -306,6 +336,7 @@ public class PlaylistsScreen extends SpruceScreen {
             this.setActive(false);
         }
 
+        /** Draws the label text, horizontally centered when requested, truncated to the remaining width. */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;

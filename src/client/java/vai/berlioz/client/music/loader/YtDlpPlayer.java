@@ -10,19 +10,29 @@ import java.util.function.Consumer;
  * Streaming player for any site yt-dlp supports (YouTube, SoundCloud, more maybe later): yt-dlp resolves the
  * stream URL, then ffmpeg converts it to PCM. Handles CDN throttling via
  * ffmpeg reconnect. DRM-protected tracks cannot be resolved (yt-dlp fails).
+ * <p>
+ * Resolved stream info is kept in a static cache shared by all instances (see {@link #preload},
+ * {@link #fetchMetadata}). If a stream dies midway, {@link #decode} retries once from the point reached
+ * with a freshly resolved URL.
  */
 public class YtDlpPlayer extends OpenALStreamPlayer {
 
+    /** PCM sample rate requested from ffmpeg, in Hz. */
     private static final int SAMPLE_RATE = 44100;
 
-    // Resolved stream URLs are signed and can expire, cache 4 h max.
+    /** Lifetime of a cached stream URL, in milliseconds (4 h): resolved URLs are signed and can expire. */
     private static final long URL_TTL_MS = 4 * 3600_000L;
+    /** Resolved info per source URL (the page URL given to yt-dlp). */
     private static final ConcurrentHashMap<String, CachedEntry> CACHE = new ConcurrentHashMap<>();
 
+    /** Resolved stream info stored in {@link #CACHE}. */
     private static final class CachedEntry {
+        /** Direct (signed, expiring) media URL. */
         private final String streamUrl;
         private final String title;
+        /** Track length in seconds, 0 if unknown. */
         private final float duration;
+        /** Epoch millisecond after which the entry is stale. */
         private final long expiryMs;
 
         CachedEntry(String streamUrl, String title, float duration, long expiryMs) {
@@ -49,9 +59,11 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         }
     }
 
+    /** Stream info returned by {@link #resolveInfo()}: same data as {@link CachedEntry} without the expiry. */
     private static final class ResolvedInfo {
         private final String streamUrl;
         private final String title;
+        /** Track length in seconds, 0 if unknown. */
         private final float duration;
 
         ResolvedInfo(String streamUrl, String title, float duration) {
@@ -73,16 +85,31 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         }
     }
 
+    /** Source page URL handed to yt-dlp (also the cache key). */
     private final String url;
 
+    /** Running yt-dlp resolve process, tracked only so {@link #stop()} can kill it. Null when none. */
     private volatile Process ytdlpProcess;
+    /** Running ffmpeg decode process, tracked only so {@link #stop()} can kill it. Null when none. */
     private volatile Process ffmpegProcess;
 
+    /**
+     * @param url     page URL of the track, resolved lazily by yt-dlp
+     * @param onError receives a message when playback fails
+     */
     public YtDlpPlayer(String url, Consumer<String> onError) {
         super(onError);
         this.url = url;
     }
 
+    /**
+     * Resolves the stream (title, duration, URL), then pipes it through ffmpeg into the PCM queue starting at
+     * seekSeconds. Runs on the decoder thread and blocks until the stream ends. If the stream fails or is cut
+     * short, drops the cached URL and retries once from the position reached with a fresh URL.
+     *
+     * @throws InterruptedException if the thread is interrupted (stop or seek)
+     * @throws Exception if the binaries are unavailable, resolution fails, or the stream fails twice
+     */
     @Override
     protected void decode(float seekSeconds) throws Exception {
         BinaryManager.ensureReady();
@@ -112,9 +139,13 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         LOGGER.info("Streaming finished.");
     }
 
+    /** Outcome of one {@link #streamOnce} attempt. */
     private static final class StreamResult {
+        /** True if ffmpeg exited abnormally or the stream ended before the expected duration. */
         private final boolean failed;
+        /** Seconds of audio delivered during this attempt (not including the seek offset). */
         private final float seconds;
+        /** Human-readable failure cause; empty on success. */
         private final String reason;
 
         StreamResult(boolean failed, float seconds, String reason) {
@@ -124,10 +155,23 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         }
     }
 
+    /** A stream that ends this many seconds before the known duration counts as cut. */
     private static final float TRUNCATION_TOLERANCE_S = 5f;
+    /** PCM byte rate: 44.1 kHz, 2 channels, 16-bit samples. */
     private static final int BYTES_PER_SECOND = SAMPLE_RATE * 2 * 2;
+    /** Max characters of ffmpeg stderr kept for error messages (the tail is kept). */
     private static final int STDERR_MAX_CHARS = 500;
 
+    /**
+     * Runs one ffmpeg decode of streamUrl (16-bit little-endian stereo PCM at {@link #SAMPLE_RATE}) and feeds
+     * the output to {@link #offerPcm}, blocking until EOF or interruption. ffmpeg is killed on exit.
+     * The seek is truncated to whole seconds.
+     *
+     * @param seekSeconds start offset in seconds
+     * @param duration    known track length in seconds, 0 if unknown (disables the truncation check)
+     * @return a failed result if ffmpeg exited non-zero or the audio stops well before the duration
+     * @throws InterruptedException if the thread is interrupted
+     */
     private StreamResult streamOnce(String streamUrl, float seekSeconds, float duration) throws Exception {
         List<String> cmdFfmpeg = new ArrayList<>();
         cmdFfmpeg.add(BinaryManager.getFfmpeg().toString());
@@ -193,6 +237,10 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         return new StreamResult(false, seconds, "");
     }
 
+    /**
+     * Starts a daemon thread that reads the process's stderr into sink, keeping only the last
+     * {@link #STDERR_MAX_CHARS} characters (lines joined by spaces). Synchronize on sink to read it.
+     */
     private static Thread drainStderr(Process process, StringBuilder sink) {
         Thread t = new Thread(() -> {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getErrorStream()))) {
@@ -209,6 +257,7 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         return t;
     }
 
+    /** Stops playback and forcibly kills any running yt-dlp / ffmpeg process. */
     @Override
     public void stop() {
         Process yt = ytdlpProcess;
@@ -220,6 +269,11 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         destroySilently(ff);
     }
 
+    /**
+     * Resolves url in the background and caches the result so playback starts faster.
+     * If a fresh cache entry exists, onDone runs immediately on the calling thread; otherwise a daemon
+     * thread ("BerliozPreload") resolves it and calls onDone or onError (with the exception message).
+     */
     public static void preload(String url, Runnable onDone, java.util.function.Consumer<String> onError) {
         CachedEntry cached = CACHE.get(url);
         if (cached != null && System.currentTimeMillis() < cached.expiryMs()) {
@@ -244,7 +298,8 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
     }
 
     /**
-     * Title + duration, reusing the cache.
+     * Returns title and duration of url, resolving it with yt-dlp (blocking) if not cached.
+     * A cached entry is used even if its TTL has expired.
      */
     public static MusicMetadata fetchMetadata(String url) throws Exception {
         CachedEntry cached = CACHE.get(url);
@@ -255,11 +310,13 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         return new MusicMetadata(cached.title(), cached.duration());
     }
 
+    /** Returns cached metadata for url without any network access, or null if not cached. */
     public static MusicMetadata peekMetadata(String url) {
         CachedEntry e = CACHE.get(url);
         return e == null ? null : new MusicMetadata(e.title(), e.duration());
     }
 
+    /** Returns this player's stream info from the cache if fresh, otherwise resolves it via yt-dlp (blocking). */
     private ResolvedInfo resolveInfo() throws Exception {
         CachedEntry cached = CACHE.get(url);
         if (cached != null && System.currentTimeMillis() < cached.expiryMs()) {
@@ -271,6 +328,14 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         return new ResolvedInfo(entry.streamUrl(), entry.title(), entry.duration());
     }
 
+    /**
+     * Runs yt-dlp (best audio, no playlist) to get title, duration and direct stream URL, and stores the result
+     * in {@link #CACHE}. Blocking. The title falls back to a name derived from the URL, the duration to 0.
+     *
+     * @param processTracker if non-null, receives the yt-dlp process when started and null when finished,
+     *                       so the caller can kill it
+     * @throws Exception if yt-dlp returns no stream URL
+     */
     private static CachedEntry fetchAndCache(String url, java.util.function.Consumer<Process> processTracker) throws Exception {
         Process ytdlp = new ProcessBuilder(
             BinaryManager.getYtdlp().toString(),
@@ -302,6 +367,7 @@ public class YtDlpPlayer extends OpenALStreamPlayer {
         }
     }
 
+    /** Forcibly kills p; null-safe. */
     private static void destroySilently(Process p) {
         if (p != null) p.destroyForcibly();
     }

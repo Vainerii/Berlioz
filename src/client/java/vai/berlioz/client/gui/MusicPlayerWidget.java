@@ -20,43 +20,72 @@ import vai.berlioz.client.music.loader.ExternalMusicManager;
 
 import java.util.function.DoubleConsumer;
 
+/**
+ * HUD / screen widget showing the current external track: link button, scrolling title, mute button,
+ * volume slider and (in the complete style) elapsed time, progress bar and remaining time.
+ * <p>
+ * The layout is fixed at construction time for a given {@link BerliozConfig.Style}; the content is refreshed
+ * by {@link #tick()}. All state is read from {@link ExternalMusicManager}.
+ */
 public class MusicPlayerWidget extends SpruceContainerWidget {
+    /** Widget size of the complete style, in GUI pixels. */
     private static final int COMPLETE_WIDTH = 170;
     private static final int COMPLETE_HEIGHT = 30;
+    /** Widget size of the minimal style (single row), in GUI pixels. */
     private static final int MINIMAL_WIDTH = 120;
     private static final int MINIMAL_HEIGHT = 14;
     private static final float TEXT_SCALE = 1f;
+    /** Inner margin between the widget border and its content, in GUI pixels. */
     private static final int PADDING = 4;
+    /** Thickness of the vertical volume slider (complete style), in GUI pixels. */
     private static final int VOLUME_WIDTH = 5;
+    /** Length of the horizontal volume slider (minimal style), in GUI pixels. */
     private static final int MINIMAL_SLIDER_W = 40;
 
+    /** Number of calls to {@link #tick()} between two content refreshes. */
     private static final int REFRESH_TICK_DELAY = 5;
 
+    /** Horizontal gap between the icon buttons and the title, in GUI pixels. */
     private static final int LINK_GAP = 2;
+    /** Vertical gap between the title row and the time row, in GUI pixels. */
     private static final int ROW_GAP = 3;
+    /** Horizontal gap between the time labels and the progress bar, in GUI pixels. */
     private static final int TIME_GAP = 3;
+    /** Side of the square icon buttons, in GUI pixels. */
     private static final int ICON_BOX = 10;
 
     private final ScaledLabel nameLabel;
     private final LinkButton linkButton;
     private final MuteButton muteButton;
     private final VolumeSlider volumeSlider;
+    /** Null in the minimal style, as are {@link #elapsedLabel} and {@link #remainingLabel}. */
     private final ProgressBar progressBar;
     private final ScaledLabel elapsedLabel;
     private final ScaledLabel remainingLabel;
     private String lastTrackName = null;
+    /** Total width available to the time row (labels and bar), in GUI pixels. */
     private int timeRowWidth = 0;
+    /** Time format (digits only) the time row was last laid out for; avoids re-measuring text every refresh. */
     private String timeRowPattern = null;
     private int tickCounter = REFRESH_TICK_DELAY;
 
+    /** Returns the widget width for the given style, in GUI pixels. */
     public static int widthFor(BerliozConfig.Style style) {
         return style == BerliozConfig.Style.MINIMAL ? MINIMAL_WIDTH : COMPLETE_WIDTH;
     }
 
+    /** Returns the widget height for the given style, in GUI pixels. */
     public static int heightFor(BerliozConfig.Style style) {
         return style == BerliozConfig.Style.MINIMAL ? MINIMAL_HEIGHT : COMPLETE_HEIGHT;
     }
 
+    /**
+     * Builds the widget and lays out its children for the given style.
+     * Initializes the volume slider from the current gain of {@link ExternalMusicManager} and runs a first
+     * {@link #tick()}.
+     *
+     * @param position top-left corner on screen
+     */
     public MusicPlayerWidget(Position position, BerliozConfig.Style style) {
         super(position, widthFor(style), heightFor(style));
 
@@ -148,6 +177,11 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         this.tick();
     }
 
+    /**
+     * Refreshes time labels, progress bar and track title from {@link ExternalMusicManager}.
+     * Called every client tick but only acts every {@value #REFRESH_TICK_DELAY} calls.
+     * When the duration is unknown (0 or less) the remaining time shows "--:--" and the bar is empty.
+     */
     public void tick() {
         if (++tickCounter < REFRESH_TICK_DELAY) return;
         tickCounter = 0;
@@ -177,6 +211,11 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
     }
 
+    /**
+     * Sizes and positions the elapsed label, remaining label and progress bar of the time row.
+     * Label widths are measured with the widest digit so the layout does not jitter while digits change; it is
+     * only recomputed when the digit pattern of {@code total} (in seconds) changes.
+     */
     private void layoutTimeRow(float total) {
         String pattern = total > 0 ? formatTime((long) total) : "0:00";
         if (pattern.equals(this.timeRowPattern)) return;
@@ -196,29 +235,36 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         this.progressBar.setWidth(this.timeRowWidth - elapsedW - remainingW - TIME_GAP * 2);
     }
 
+    /** Returns the rendered width of {@code s} in the GUI font at {@link #TEXT_SCALE}, in GUI pixels. */
     private static int textWidth(Font font, String s) {
         Component c = Component.literal(s).withStyle(st -> st.withFont(GuiStyle.font(TEXT_SCALE)));
         return (int) Math.ceil(font.width(c) * TEXT_SCALE);
     }
 
+    /** Formats a duration in seconds as {@code m:ss}, or {@code HhMM} (hours, minutes) from one hour up. */
     private static String formatTime(long s) {
         if (s >= 3600) return String.format("%dh%02d", s / 3600, (s / 60) % 60);
         return String.format("%d:%02d", s / 60, s % 60);
     }
 
+    /**
+     * Converts a slider position in [0, 1] to a linear gain using a logarithmic curve
+     * ({@code 10^(slider - 1)}, i.e. -20 dB per slider unit); 0 maps to silence, 1 to full gain.
+     */
     private static float sliderToGain(double slider) {
         if (slider <= 0.0) return 0f;
         if (slider >= 1.0) return 1f;
-        // Music is not linear
         return (float) Math.pow(10.0, slider - 1.0);
     }
 
+    /** Inverse of {@link #sliderToGain(double)} (for gains in (0, 1]). */
     private static double gainToSlider(float gain) {
         if (gain <= 0f) return 0.0;
         if (gain >= 1f) return 1.0;
         return 1.0 + Math.log10(gain);
     }
 
+    /** Icon button that opens the current track's URL (after a confirmation screen); ignores non-http URLs. */
     private static final class LinkButton extends AbstractSpruceWidget {
 
         LinkButton(Position position, int size) {
@@ -244,6 +290,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Icon button that toggles the muted state of {@link ExternalMusicManager}. */
     private static final class MuteButton extends AbstractSpruceWidget {
 
         MuteButton(Position position, int size) {
@@ -266,14 +313,23 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Pause at each end of the marquee scroll, in milliseconds. */
     private static final long MARQUEE_HOLD_MS = 2000L;
-    private static final float MARQUEE_SPEED = 20f; // GUI pixels per second
+    /** Marquee scroll speed, in GUI pixels per second. */
+    private static final float MARQUEE_SPEED = 20f;
 
+    /**
+     * Single-line text label drawn with the GUI font at a given scale.
+     * Overlong text is either truncated with a tooltip (via {@link TextFit}) or, when {@link #marquee} is set,
+     * scrolled back and forth.
+     */
     private static final class ScaledLabel extends AbstractSpruceWidget {
         private final float scale;
         private final SpruceTextAlignment alignment;
         private Component text;
+        /** Whether overlong text scrolls instead of being truncated. */
         boolean marquee = false;
+        /** Time ({@link Util#getMillis()}) at which the current marquee cycle started; reset when the text changes. */
         private long marqueeStart = Util.getMillis();
 
         ScaledLabel(Position position, int w, int h, float scale,
@@ -286,6 +342,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             this.setText(text);
         }
 
+        /** Sets the text (restyled with the scaled GUI font); restarts the marquee if the string changed. */
         void setText(Component text) {
             if (this.text == null || !this.text.getString().equals(text.getString())) {
                 this.marqueeStart = Util.getMillis();
@@ -297,6 +354,12 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             this.width = w;
         }
 
+        /**
+         * Returns the current horizontal scroll offset in GUI pixels: hold at 0, scroll until the end of the text
+         * is visible, hold, then jump back to 0 and repeat.
+         *
+         * @param overflow text width minus label width, in GUI pixels
+         */
         private float marqueeOffset(int overflow) {
             long scrollMs = (long) (overflow * 1000f / MARQUEE_SPEED);
             long t = (Util.getMillis() - this.marqueeStart) % (MARQUEE_HOLD_MS * 2 + scrollMs);
@@ -305,6 +368,11 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             return overflow;
         }
 
+        /**
+         * Draws the text with shadow. In marquee mode, overlong text scrolls inside a scissored area with a
+         * full-text tooltip on hover; otherwise it is aligned (left, center or right) and fitted to the width
+         * through {@link TextFit}.
+         */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
@@ -339,6 +407,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Read-only horizontal progress bar with a handle marker; the value is a fraction in [0, 1]. */
     private static final class ProgressBar extends AbstractSpruceWidget {
         private double value = 0.0;
 
@@ -364,9 +433,15 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
     }
 
+    /**
+     * Draggable volume slider, horizontal (fills left to right) or vertical (fills bottom to top).
+     * Supports click, drag and mouse wheel (5% per notch).
+     */
     private static final class VolumeSlider extends AbstractSpruceWidget {
+        /** Slider position in [0, 1] (not the linear gain, see {@link #sliderToGain(double)}). */
         private double value = 1.0;
         private final boolean horizontal;
+        /** Called with the new clamped value on every {@link #setValue(double)}; may be null. */
         DoubleConsumer listener;
 
         VolumeSlider(Position position, int w, int h, boolean horizontal) {
@@ -376,6 +451,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             this.horizontal = horizontal;
         }
 
+        /** Clamps and stores the value, then notifies the listener (also when the value is unchanged). */
         void setValue(double v) {
             this.value = Mth.clamp(v, 0.0, 1.0);
             if (this.listener != null) this.listener.accept(this.value);
@@ -407,6 +483,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             }
         }
 
+        /** Draws the rail, the accent-colored filled part and a white handle marker, in the slider's orientation. */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             int x = this.getX(), y = this.getY(), w = this.getWidth(), h = this.getHeight();

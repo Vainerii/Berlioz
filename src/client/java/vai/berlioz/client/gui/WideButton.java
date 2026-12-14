@@ -10,7 +10,12 @@ import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
+/**
+ * Flat button widget with a centered label and an optional icon on its right edge. Draws its own
+ * background and border, ignores clicks while disabled and shows a delayed {@link HoverTip} tooltip.
+ */
 final class WideButton extends AbstractSpruceWidget {
+    /** Label restyled with the current {@link GuiStyle#font()} at construction time. */
     private final Component label;
     private final GuiIcon icon;
     private final Runnable onClick;
@@ -21,6 +26,12 @@ final class WideButton extends AbstractSpruceWidget {
         this(position, w, h, label, null, onClick);
     }
 
+    /**
+     * Creates a button of {@code w} x {@code h} GUI units. If the label is translatable and the language has
+     * the key {@code <key>.tip}, that text becomes the default tooltip.
+     *
+     * @param icon optional icon drawn in a {@code h} x {@code h} square at the right edge; may be null
+     */
     WideButton(Position position, int w, int h, Component label, GuiIcon icon, Runnable onClick) {
         super(position);
         this.width = w;
@@ -33,11 +44,13 @@ final class WideButton extends AbstractSpruceWidget {
         this.onClick = onClick;
     }
 
+    /** Sets the hover tooltip (overrides the automatic {@code .tip} one) and returns this. */
     WideButton tooltip(Component tooltip) {
         this.tooltip = tooltip;
         return this;
     }
 
+    /** Enables or disables the button; a disabled button is dimmed, not hoverable and not clickable. */
     WideButton enabled(boolean enabled) {
         this.enabled = enabled;
         return this;
@@ -50,6 +63,10 @@ final class WideButton extends AbstractSpruceWidget {
         return true;
     }
 
+    /**
+     * Draws the bordered button (dimmed when disabled, highlighted on hover), the optional icon at the right edge,
+     * the label centered in the space left of the icon at {@link GuiStyle#TEXT_SCALE}, and the tooltip on hover.
+     */
     @Override
     protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
         int x = this.getX();

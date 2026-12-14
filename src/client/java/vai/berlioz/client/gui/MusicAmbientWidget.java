@@ -31,6 +31,17 @@ import vai.berlioz.client.music.loader.AmbientZoneRef;
 import vai.berlioz.client.network.BerliozClientNetwork;
 import vai.berlioz.client.worldedit.WorldEditTracker;
 
+/**
+ * Ambient zones tab of the music screen.
+ * <p>
+ * Three columns: left panel with the priority list (only when the player is inside 2+ zones), a search field,
+ * the zone list and an "add" button; centre panel with either a welcome text or the zone editor (name, two corners,
+ * delete/cancel/save); right panel with the edited zone's playlist. All sizes are in GUI units (px).
+ * <p>
+ * Editing state lives in {@link ZoneEditState}, owned by the screen. Starting or stopping an edit does not update the
+ * widget in place: it calls {@link #onRefresh} and the screen rebuilds a new instance. Actions that would lose unsaved
+ * changes go through {@link #discardChangesThen(Runnable)}.
+ */
 public class MusicAmbientWidget extends SpruceContainerWidget {
     private static final int GAP = 8;
     private static final int CENTER_W = 300;
@@ -40,36 +51,57 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
     private static final int FIELD_H = 16;
     private static final int ROW_GAP = 4;
 
+    /** Maximum number of visible rows in the priority list; more zones scroll. */
     private static final int PRIORITY_MAX_ROWS = 4;
 
+    /** Compass arrows indexed by 45-degree sector, clockwise from north (-Z). */
     private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
-    /** confirmation dialog */
+    /** Shows a confirmation dialog supplied by the screen. */
     public interface Confirmer {
+        /** Asks the user to confirm; runs {@code onConfirm} only if they accept. */
         void confirm(Component title, Component message, Component confirmLabel, Runnable onConfirm);
     }
 
+    /** Opens the head menu at the given position. */
     public BerliozMenu.Opener onOpenMenu = (_, _) -> { };
+    /** Saves the working playlist to a file. */
     public Runnable onSavePlaylist = () -> { };
+    /** Loads a playlist file into the working playlist. */
     public Runnable onLoadPlaylist = () -> { };
-    // false when the zone could not be sent
+    /** Sends the zone to the server; returns false when it could not be sent (the editor then stays open). */
     public Predicate<AmbientZoneData> onSave = _ -> true;
+    /** Deletes the zone with the given id. */
     public Consumer<UUID> onDelete = _ -> { };
+    /** Teleports the player to the given zone. */
     public Consumer<AmbientZoneData> onTp = _ -> { };
+    /** Called with the new text whenever the search field changes. */
     public Consumer<String> onSearchChanged = _ -> { };
+    /** Adds a track from a non-empty, trimmed url typed in the url field. */
     public Consumer<String> onSubmitUrl = _ -> { };
+    /** Empties the working playlist. */
     public Runnable onClearPlaylist = () -> { };
-    // Editing started or ended: the screen rebuilds this widget from the state
+    /** Called after editing started or ended: the screen rebuilds this widget from the state. */
     public Runnable onRefresh = () -> { };
+    /** Shows a confirmation dialog; the default runs the action immediately. */
     public Confirmer onConfirm = (_, _, _, action) -> action.run();
 
     private final ZoneEditState state;
+    /** Height in px of a scaled single-line label. */
     private final int labelH;
+    /** Number of rows of the priority list (0 = section hidden); fixed at construction. */
     private final int priorityRows;
     private final SpruceTextFieldWidget searchField;
+    /** Playlist url field; null unless editing. */
     private SpruceTextFieldWidget urlField;
+    /** Save button of the editor; null unless editing. */
     private WideButton saveButton;
 
+    /**
+     * Builds the whole tab from the current network and edit state.
+     *
+     * @param state shared editor state; decides between the editor and the welcome view
+     */
     public MusicAmbientWidget(Position position, int width, int height, ZoneEditState state) {
         super(position, width, height);
         this.state = state;
@@ -110,7 +142,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
-    // Rows shown by the priority section for n zones at the player (0 = hidden)
+    /** Returns the rows shown by the priority section for {@code n} zones at the player (0 = hidden). */
     static int priorityRows(int n) {
         return n < 2 ? 0 : Math.min(n, PRIORITY_MAX_ROWS);
     }
@@ -119,11 +151,15 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         return this.priorityRows;
     }
 
+    /** Sets the search field text; this fires {@link #onSearchChanged}. */
     public void setSearchText(String text) {
         this.searchField.setText(text);
     }
 
-    // Right = config + DJ playlist shortcuts, then the edited zone's playlist or a hint
+    /**
+     * Builds the right panel: the edited zone's playlist with its url field and editor buttons, or a hint to pick
+     * a zone when not editing.
+     */
     private void buildRightPanel(int rightX, int height, int innerSide) {
         this.addChild(new Panel(Position.of(this, rightX, 0), GuiStyle.PANEL_WIDTH, height));
         this.addChild(new ScaledLabel(Position.of(this, rightX + GuiStyle.PADDING,
@@ -149,7 +185,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                 () -> this.onSavePlaylist.run(), () -> this.onLoadPlaylist.run());
     }
 
-    // Center when nothing selected = what zones are and how to make one
+    /** Builds the centre panel shown when no zone is being edited: what zones are, how to make one, and an add button. */
     private void buildWelcome(int centerX) {
         int inner = CENTER_W - GuiStyle.PADDING * 2;
         int cx = centerX + GuiStyle.PADDING;
@@ -180,7 +216,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                 Component.translatable("berlioz.ambient.add"), this::requestNew));
     }
 
-    // Center while editing = header, name, two corners, then the actions
+    /**
+     * Builds the centre panel shown while editing: header, name field, two corner blocks, the WorldEdit fill button,
+     * then delete / cancel / save. Field edits are written straight back into the {@link ZoneEditState}.
+     */
     private void buildEditor(int centerX) {
         int inner = CENTER_W - GuiStyle.PADDING * 2;
         int cx = centerX + GuiStyle.PADDING;
@@ -226,6 +265,13 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         updateSaveButton();
     }
 
+    /**
+     * Adds one corner block: label, x/y/z integer fields and the "set from player" / "set from look" buttons.
+     *
+     * @param fields output array filled with the three created fields
+     * @param values the state strings backing the fields; updated live as the user types
+     * @return the y below the block
+     */
     private int buildCorner(int x, int startY, int colW, Component label,
                             SpruceTextFieldWidget[] fields, String[] values) {
         int y = startY;
@@ -257,6 +303,9 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         return field(x, y, w, h, title, true);
     }
 
+    /**
+     * Adds a text field and, optionally, a {@link Placeholder} showing {@code title} while it is empty and unfocused.
+     */
     private SpruceTextFieldWidget field(int x, int y, int w, int h, Component title, boolean placeholder) {
         SpruceTextFieldWidget f = new FontTextField(Position.of(this, x, y), w, h, title);
         this.addChild(f);
@@ -266,7 +315,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         return f;
     }
 
-    // Actions, protected against losing unsaved changes
+    /** Starts a new zone, after confirming if there are unsaved changes. */
     private void requestNew() {
         discardChangesThen(() -> {
             this.state.startNew();
@@ -274,6 +323,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         });
     }
 
+    /** Edits the given zone, after confirming if needed; does nothing if it is already the one being edited. */
     private void requestEdit(AmbientZoneData zone) {
         if (this.state.editing && zone.id().equals(this.state.editId)) return;
         discardChangesThen(() -> {
@@ -282,6 +332,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         });
     }
 
+    /** Leaves the editor without saving, after confirming if there are unsaved changes. */
     private void requestCancel() {
         discardChangesThen(() -> {
             this.state.stop();
@@ -289,6 +340,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         });
     }
 
+    /** Deletes the edited zone after an always-shown confirmation; no-op for a zone not yet saved. */
     private void requestDelete() {
         UUID id = this.state.editId;
         if (id == null) return;
@@ -301,6 +353,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                 });
     }
 
+    /** Sends the zone through {@link #onSave}; leaves the editor only if the send succeeded. */
     private void requestSave() {
         if (!this.state.canSave()) return;
         if (!this.onSave.test(this.state.toZone())) return;
@@ -308,6 +361,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         this.onRefresh.run();
     }
 
+    /**
+     * Runs the action at once if there are no unsaved changes, otherwise only after the user confirms the
+     * "unsaved changes" dialog.
+     */
     public void discardChangesThen(Runnable action) {
         if (!this.state.isDirty()) {
             action.run();
@@ -318,6 +375,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                 Component.translatable("berlioz.ambient.unsaved.confirm"), action);
     }
 
+    /** Submits the trimmed url field content through {@link #onSubmitUrl} and clears the field; ignores blank text. */
     private void addTrackFromField() {
         String url = this.urlField.getText().trim();
         if (!url.isEmpty()) {
@@ -336,6 +394,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                 : Component.literal(this.state.displayName());
     }
 
+    /** Returns the known zones whose name contains the search text (case-insensitive); all zones if it is blank. */
     private List<AmbientZoneData> visibleZones() {
         String filter = this.searchField.getText().strip().toLowerCase(Locale.ROOT);
         List<AmbientZoneData> out = new ArrayList<>();
@@ -345,6 +404,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         return out;
     }
 
+    /** Fills a corner with the player's block position; no-op without a player. */
     private static void setFromPlayer(SpruceTextFieldWidget[] fields) {
         LocalPlayer p = Minecraft.getInstance().player;
         if (p != null) {
@@ -352,9 +412,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
-    // Max distance (blocks) the "look" target can pick a block from
+    /** Max distance (blocks) the "look" target can pick a block from. */
     private static final double LOOK_REACH = 128.0;
 
+    /** Fills a corner with the block the camera is looking at (within {@link #LOOK_REACH}); no-op if none is hit. */
     private static void setFromLook(SpruceTextFieldWidget[] fields) {
         Minecraft mc = Minecraft.getInstance();
         Entity camera = mc.getCameraEntity();
@@ -371,6 +432,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Fills both corners from the WorldEdit selection; no-op unless both positions are set. */
     private static void fillFromWorldEdit(SpruceTextFieldWidget[] pos1, SpruceTextFieldWidget[] pos2) {
         WorldEditTracker wet = WorldEditTracker.getInstance();
         if (wet.hasFirstPosition() && wet.hasSecondPosition()) {
@@ -385,16 +447,19 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         fields[2].setText(Integer.toString(z));
     }
 
+    /** Text predicate for coordinate fields: accepts empty, a lone "-" (typing in progress) or an integer. */
     private static boolean isIntInput(String s) {
         return s.isEmpty() || s.equals("-") || s.matches("-?\\d+");
     }
 
+    /** Returns the compass arrow for a world-space offset (north = -Z, east = +X), rounded to 8 sectors. */
     private static String arrowFor(double dx, double dz) {
         double bearing = Math.toDegrees(Math.atan2(dx, -dz));
         int sector = ((int) Math.round(bearing / 45.0) % 8 + 8) % 8;
         return ARROWS[sector];
     }
 
+    /** Draws a 1 px rectangular outline inside the given bounds. */
     private static void drawBorder(SpruceGuiGraphics g, int x, int y, int w, int h, int color) {
         g.fill(x, y, x + w, y + 1, color);
         g.fill(x, y + h - 1, x + w, y + h, color);
@@ -402,6 +467,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         g.fill(x + w - 1, y, x + w, y + h, color);
     }
 
+    /** Draws text scaled by {@link GuiStyle#TEXT_SCALE} with its top-left at (x, y), without shadow. */
     private static void drawText(SpruceGuiGraphics g, Font font, Component text, int x, int y, int color) {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
@@ -410,15 +476,17 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         g.pose().popMatrix();
     }
 
+    /** Returns a literal component using the GUI font (see {@link GuiStyle#font()}). */
     private static Component carlito(String s) {
         return Component.literal(s).withStyle(style -> style.withFont(GuiStyle.font()));
     }
 
+    /** Returns a copy of the component with the GUI font applied. */
     private static Component styled(Component c) {
         return c.copy().withStyle(s -> s.withFont(GuiStyle.font()));
     }
 
-    // hint
+    /** Dim hint text drawn over an empty, unfocused text field. Inactive, so clicks reach the field. */
     private static final class Placeholder extends AbstractSpruceWidget {
         private final SpruceTextFieldWidget field;
         private final Component text;
@@ -439,9 +507,11 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Single-line label whose text and color are re-read from suppliers on every frame. */
     private static final class LiveLabel extends AbstractSpruceWidget {
         private final Supplier<Component> text;
         private final Supplier<Integer> color;
+        /** When true, the text is drawn through {@link TextFit} (clipped/scrolled to the width) instead of plain. */
         private boolean fitted = false;
 
         LiveLabel(Position position, int w, Supplier<Component> text, Supplier<Integer> color) {
@@ -470,6 +540,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Static multi-line text, word-wrapped to the given width at construction; height follows the line count. */
     private static final class WrappedText extends AbstractSpruceWidget {
         private final Component text;
         private final int color;
@@ -488,6 +559,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             this.setActive(false);
         }
 
+        /** Draws each pre-wrapped line at {@link GuiStyle#TEXT_SCALE}, stacked from the widget's top edge. */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
@@ -503,6 +575,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
+    /** Filled rectangle with a border, used as a column background. */
     private static final class Panel extends AbstractSpruceWidget {
         Panel(Position position, int w, int h) {
             super(position);
@@ -521,6 +594,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
+    /**
+     * Static single-line label in the GUI font. Centered labels use the normal text color with shadow; left-aligned
+     * ones are dim without shadow.
+     */
     private static final class ScaledLabel extends AbstractSpruceWidget {
         private final Component text;
         private final boolean centered;
@@ -533,6 +610,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             this.text = styled(text);
         }
 
+        /** Draws the label at {@link GuiStyle#TEXT_SCALE}, horizontally centered in the widget or left-aligned. */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
@@ -548,12 +626,19 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
+    /**
+     * Scrollable list of the (filtered) ambient zones. Each entry shows the name, distance and direction to the
+     * zone, and two mini buttons (teleport on top, edit below). Clicking the teleport button calls {@link #onTp};
+     * clicking elsewhere on the entry starts editing it.
+     */
     private final class ZoneListView extends AbstractSpruceWidget {
         private static final int INSET = 3;
         private static final int ENTRY_H = 28;
         private static final int ENTRY_GAP = 2;
+        /** Mini button size in px. */
         private static final int MINI_W = 22;
         private static final int MINI_H = 13;
+        /** Scroll distance in px per wheel notch. */
         private static final int SCROLL_STEP = 14;
 
         private final ScrollBar bar = new ScrollBar();
@@ -568,6 +653,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             return ENTRY_H + ENTRY_GAP;
         }
 
+        /** Re-lays out the scroll bar for {@code n} entries; called before every use since the list is dynamic. */
         private void layoutBar(int n) {
             int contentH = Math.max(0, n * rowStride() - ENTRY_GAP);
             this.bar.layout(this.getX() + this.getWidth() - 1 - ScrollBar.WIDTH, this.getY() + 1,
@@ -596,9 +682,13 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             return this.bar.release();
         }
 
+        /**
+         * Handles a click: first the scroll bar, then the entry under the cursor. The teleport mini button (top
+         * right of an entry) calls {@code onTp}; any other part of the entry starts editing that zone.
+         */
         @Override
         protected boolean onMouseClick(MouseButtonEvent event, boolean dbl) {
-            List<AmbientZoneData> zones = MusicAmbientWidget.this.visibleZones();
+            List<AmbientZoneData> zones =MusicAmbientWidget.this.visibleZones();
             layoutBar(zones.size());
             if (this.bar.click(event.x(), event.y())) return true;
             int rel = (int) event.y() - (this.getY() + INSET) + this.bar.scroll();
@@ -617,6 +707,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             return true;
         }
 
+        /**
+         * Draws the list background and border, the scroll bar, then the visible entries clipped to the list
+         * bounds (entries fully outside the viewport are skipped).
+         */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             int x = this.getX();
@@ -642,6 +736,13 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             g.disableScissor();
         }
 
+        /**
+         * Draws one entry at (ex, ey). The distance is to the zone edge ("--" without a player, blank arrow when
+         * inside the zone).
+         *
+         * @param mx mouse x, or -1 when the mouse is outside the list
+         * @param my mouse y, or -1 when the mouse is outside the list
+         */
         private void drawEntry(SpruceGuiGraphics g, Font font, AmbientZoneData zone, LocalPlayer p,
                                int ex, int ey, int ew, int mx, int my) {
             boolean current = MusicAmbientWidget.this.state.editing
@@ -683,10 +784,17 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         }
     }
 
+    /**
+     * Scrollable list of the zones at the player's position, in priority order, with up/down arrows per row.
+     * Clicking an arrow swaps the row with its neighbour and sends the new order with
+     * {@link BerliozClientNetwork#sendZonePriority(List)}; the list itself is read from the network state each frame.
+     */
     private static final class PriorityListView extends AbstractSpruceWidget {
         private static final int INSET = 2;
         private static final int ROW_H = 13;
+        /** Gap in px between rows (shadows the outer {@code ROW_GAP}). */
         private static final int ROW_GAP = 1;
+        /** Arrow button size in px. */
         private static final int ARROW_W = 13;
         private static final int ARROW_H = 11;
         private static final int SCROLL_STEP = ROW_H + ROW_GAP;
@@ -699,6 +807,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             this.height = h;
         }
 
+        /** Returns the widget height in px needed to show {@code rows} rows. */
         static int heightFor(int rows) {
             return INSET * 2 + rows * (ROW_H + ROW_GAP) - ROW_GAP;
         }
@@ -731,6 +840,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             return this.bar.release();
         }
 
+        /**
+         * Handles a click: first the scroll bar, then the up/down arrows of the row under the cursor. An arrow swaps
+         * the row with its neighbour and sends the new order to the server; arrows with no neighbour do nothing.
+         */
         @Override
         protected boolean onMouseClick(MouseButtonEvent event, boolean dbl) {
             List<AmbientZoneRef> zones = BerliozClientNetwork.getZonesHere();
@@ -756,6 +869,10 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             return true;
         }
 
+        /**
+         * Draws the list background, border and scroll bar, then each visible row (clipped to the list): the zone
+         * name fitted before the arrows, the up/down arrow buttons, and a tooltip for the hovered arrow.
+         */
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             int x = this.getX();
@@ -795,6 +912,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             g.disableScissor();
         }
 
+        /** Draws an arrow button; disabled ones (first row up, last row down) are dimmed and have no hover. */
         private static void arrow(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, boolean enabled,
                                   int mx, int my) {
             boolean hovered = enabled && mx >= bx && mx < bx + ARROW_W && my >= by && my < by + ARROW_H;

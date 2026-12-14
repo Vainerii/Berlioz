@@ -6,11 +6,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 
+/** Helpers to draw single-line text that is truncated with an ellipsis, with the full text in a tooltip. */
 final class TextFit {
     private static final String ELLIPSIS = "…";
 
     private TextFit() {}
 
+    /** Returns the text unchanged if it fits {@code maxWidth}, otherwise trimmed and suffixed with an ellipsis. */
     static Component fit(Font font, String text, Style style, int maxWidth) {
         Component full = Component.literal(text).withStyle(style);
         if (font.width(full) <= maxWidth) return full;
@@ -19,6 +21,14 @@ final class TextFit {
         return Component.literal(kept + ELLIPSIS).withStyle(style);
     }
 
+    /**
+     * Draws the text at {@code (x, y)} scaled by {@code scale}, truncated to {@code width} GUI units on screen,
+     * and shows the full text as a delayed tooltip when it was cut and the mouse is over it.
+     *
+     * @param width available width in GUI units, before scaling
+     * @param mx    mouse x
+     * @param my    mouse y
+     */
     static void draw(SpruceGuiGraphics g, Font font, String text, Style style, int x, int y, int width,
                      float scale, int color, boolean shadow, int mx, int my) {
         int maxWidth = (int) (width / scale);

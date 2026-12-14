@@ -6,13 +6,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Track display metadata name and duration.
+ * Track display metadata: name and duration in seconds.
  */
 public final class MusicMetadata {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Berlioz/Metadata");
 
     private final String name;
+    /** Duration in seconds, 0 if unknown. */
     private final float duration;
 
     public MusicMetadata(String name, float duration) {
@@ -28,6 +29,12 @@ public final class MusicMetadata {
         return duration;
     }
 
+    /**
+     * Resolves metadata for {@code url} and passes it to {@code onResolved}.
+     * Invoked synchronously on the caller thread on a cache hit, otherwise on a daemon
+     * {@code BerliozMetadata} thread (never on the client thread in that case). Always called exactly once;
+     * on failure a fallback with the name derived from the URL and a duration of 0 is delivered.
+     */
     public static void resolve(String url, Consumer<MusicMetadata> onResolved) {
         MusicMetadata hit = peek(url);
         if (hit != null) {
@@ -39,6 +46,7 @@ public final class MusicMetadata {
         t.start();
     }
 
+    /** Returns metadata available without blocking (yt-dlp cache, or URL-derived name for direct links), else null. */
     private static MusicMetadata peek(String url) {
         return switch (MusicOrigin.of(url)) {
             case YOUTUBE, SOUNDCLOUD -> YtDlpPlayer.peekMetadata(url);
@@ -46,6 +54,7 @@ public final class MusicMetadata {
         };
     }
 
+    /** Fetches metadata, blocking on yt-dlp for YouTube/SoundCloud. Never throws. */
     private static MusicMetadata resolveBlocking(String url) {
         try {
             return switch (MusicOrigin.of(url)) {
