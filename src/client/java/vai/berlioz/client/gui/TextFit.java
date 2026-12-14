@@ -32,7 +32,7 @@ final class TextFit {
         boolean cut = font.width(Component.literal(text).withStyle(style)) > maxWidth;
         int height = (int) Math.ceil(font.lineHeight * scale);
         if (cut && mx >= x && mx < x + width && my >= y && my < y + height) {
-            g.vanilla().setTooltipForNextFrame(Component.literal(text), mx, my);
+            HoverTip.show(g, TextFit.class, x + ":" + y + ":" + text, Component.literal(text), mx, my);
         }
     }
 }

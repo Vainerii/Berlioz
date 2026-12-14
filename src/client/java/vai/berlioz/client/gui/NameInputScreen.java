@@ -129,7 +129,7 @@ final class NameInputScreen extends SpruceScreen {
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
             TextFit.draw(g, font, this.text.get().getString(),
-                    Style.EMPTY.withFont(GuiStyle.FONT), this.getX(), this.getY(),
+                    Style.EMPTY.withFont(GuiStyle.font()), this.getX(), this.getY(),
                     this.getWidth(), GuiStyle.TEXT_SCALE, this.color, false, mx, my);
         }
     }

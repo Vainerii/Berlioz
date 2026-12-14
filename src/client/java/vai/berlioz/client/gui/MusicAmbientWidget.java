@@ -411,11 +411,11 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
     }
 
     private static Component carlito(String s) {
-        return Component.literal(s).withStyle(style -> style.withFont(GuiStyle.FONT));
+        return Component.literal(s).withStyle(style -> style.withFont(GuiStyle.font()));
     }
 
     private static Component styled(Component c) {
-        return c.copy().withStyle(s -> s.withFont(GuiStyle.FONT));
+        return c.copy().withStyle(s -> s.withFont(GuiStyle.font()));
     }
 
     // hint
@@ -462,7 +462,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
             if (this.fitted) {
-                TextFit.draw(g, font, this.text.get().getString(), Style.EMPTY.withFont(GuiStyle.FONT),
+                TextFit.draw(g, font, this.text.get().getString(), Style.EMPTY.withFont(GuiStyle.font()),
                         this.getX(), this.getY(), this.getWidth(), GuiStyle.TEXT_SCALE, this.color.get(), false, mx, my);
             } else {
                 drawText(g, font, styled(this.text.get()), this.getX(), this.getY(), this.color.get());
@@ -649,7 +649,7 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             g.fill(ex, ey, ex + ew, ey + ENTRY_H, current ? GuiStyle.ENTRY_CURRENT : GuiStyle.ENTRY_BG);
 
             String name = zone.name().isEmpty() ? "?" : zone.name();
-            TextFit.draw(g, font, name, Style.EMPTY.withFont(GuiStyle.FONT), ex + 2, ey + 2, ew - MINI_W - 4,
+            TextFit.draw(g, font, name, Style.EMPTY.withFont(GuiStyle.font()), ex + 2, ey + 2, ew - MINI_W - 4,
                     GuiStyle.TEXT_SCALE, current ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT, false, mx, my);
 
             String dist = "--";
@@ -669,15 +669,17 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
             drawText(g, font, carlito("  " + dist), ex + 2 + 8, ey + 14, GuiStyle.TEXT_DIM);
 
             int btnX = ex + ew - MINI_W;
-            miniButton(g, GuiIcon.TELEPORT, btnX, ey, mx, my);
-            miniButton(g, GuiIcon.EDIT, btnX, ey + MINI_H + 2, mx, my);
+            miniButton(g, GuiIcon.TELEPORT, "tp:" + zone.id(), Component.translatable("berlioz.tip.teleport"), btnX, ey, mx, my);
+            miniButton(g, GuiIcon.EDIT, "edit:" + zone.id(), Component.translatable("berlioz.tip.editZone"), btnX, ey + MINI_H + 2, mx, my);
         }
 
-        private void miniButton(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, int mx, int my) {
+        private void miniButton(SpruceGuiGraphics g, GuiIcon icon, String part, Component tip, int bx, int by,
+                                int mx, int my) {
             boolean hovered = mx >= bx && mx < bx + MINI_W && my >= by && my < by + MINI_H;
             g.fill(bx, by, bx + MINI_W, by + MINI_H, hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG);
             drawBorder(g, bx, by, MINI_W, MINI_H, GuiStyle.BTN_BORDER);
             icon.draw(g, bx, by, MINI_W, MINI_H);
+            if (hovered) HoverTip.show(g, this, part, tip, mx, my);
         }
     }
 
@@ -780,10 +782,15 @@ public class MusicAmbientWidget extends SpruceContainerWidget {
                 int downX = rx + rw - ARROW_W - 1;
                 int upX = downX - ARROW_W - 1;
                 String name = zones.get(i).name().isEmpty() ? "?" : zones.get(i).name();
-                TextFit.draw(g, font, name, Style.EMPTY.withFont(GuiStyle.FONT), rx + 2, ry + 3, upX - rx - 4,
+                TextFit.draw(g, font, name, Style.EMPTY.withFont(GuiStyle.font()), rx + 2, ry + 3, upX - rx - 4,
                         GuiStyle.TEXT_SCALE, GuiStyle.TEXT, false, hx, hy);
                 arrow(g, GuiIcon.MOVE_UP, upX, ry + 1, i > 0, hx, hy);
                 arrow(g, GuiIcon.MOVE_DOWN, downX, ry + 1, i < zones.size() - 1, hx, hy);
+                if (HoverTip.inside(hx, hy, upX, ry + 1, ARROW_W, ARROW_H)) {
+                    HoverTip.show(g, this, "up" + i, Component.translatable("berlioz.tip.priorityUp"), hx, hy);
+                } else if (HoverTip.inside(hx, hy, downX, ry + 1, ARROW_W, ARROW_H)) {
+                    HoverTip.show(g, this, "down" + i, Component.translatable("berlioz.tip.priorityDown"), hx, hy);
+                }
             }
             g.disableScissor();
         }

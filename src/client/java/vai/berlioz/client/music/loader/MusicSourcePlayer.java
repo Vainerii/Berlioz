@@ -18,6 +18,8 @@ public interface MusicSourcePlayer {
 
     default void setOnFinished(Runnable onFinished) { }
 
+    default void setOnStarted(Runnable onStarted) { }
+
     void stop();
 
     void setVolume(float volume);

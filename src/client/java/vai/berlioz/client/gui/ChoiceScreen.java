@@ -85,7 +85,7 @@ public class ChoiceScreen extends SpruceScreen {
     }
 
     private static Component styled(Component text) {
-        return text.copy().withStyle(s -> s.withFont(GuiStyle.FONT));
+        return text.copy().withStyle(s -> s.withFont(GuiStyle.font()));
     }
 
     @Override

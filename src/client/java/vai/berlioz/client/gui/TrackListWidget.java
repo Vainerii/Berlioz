@@ -10,7 +10,6 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
 
 import java.util.function.IntConsumer;
@@ -22,13 +21,14 @@ import vai.berlioz.client.music.loader.Playlist;
 final class TrackListWidget extends AbstractSpruceWidget {
     private static final int INSET = 3;
     private static final int ENTRY_H = 24;
-    private static final int ENTRY_H_WITH_PLAY = 29;
+    private static final int ENTRY_H_WITH_PLAY = 30;
     private static final int ENTRY_GAP = 2;
     private static final int BTN = 9;
     private static final int BTN_VGAP = 1;
+    // must be even
+    private static final int PLAY_H = 10;
     private static final int SCROLL_STEP = 12;
     private static final float TEXT_SCALE = GuiStyle.TEXT_SCALE;
-    private static final FontDescription FONT_DESC = GuiStyle.FONT;
 
     private final boolean withPlay;
     private final int entryH;
@@ -111,9 +111,11 @@ final class TrackListWidget extends AbstractSpruceWidget {
         int removeX = leftX + entryWidth() - BTN;
 
         if (mx >= leftX && mx < leftX + BTN) {
-            int b = within / (BTN + BTN_VGAP);
-            if (within - b * (BTN + BTN_VGAP) >= BTN) return false;
-            return clickLeftColumn(b, index);
+            int[] tops = leftTops();
+            for (int b = 0; b < tops.length; b++) {
+                if (within >= tops[b] && within < tops[b] + leftHeight(b)) return clickLeftColumn(b, index);
+            }
+            return false;
         }
         if (mx >= removeX && mx < removeX + BTN && within < BTN) {
             this.playlist.removeMusic(index);
@@ -181,6 +183,15 @@ final class TrackListWidget extends AbstractSpruceWidget {
         return true;
     }
 
+    private int[] leftTops() {
+        if (!this.withPlay) return new int[] {0, BTN + BTN_VGAP};
+        return new int[] {0, BTN + BTN_VGAP, BTN + BTN_VGAP + PLAY_H + BTN_VGAP};
+    }
+
+    private int leftHeight(int button) {
+        return this.withPlay && button == 1 ? PLAY_H : BTN;
+    }
+
     private boolean clickLeftColumn(int button, int index) {
         if (this.withPlay) {
             switch (button) {
@@ -235,12 +246,12 @@ final class TrackListWidget extends AbstractSpruceWidget {
         int bg = current ? GuiStyle.ENTRY_CURRENT : GuiStyle.ENTRY_BG;
         g.fill(ex, ey, ex + ew, ey + this.entryH, bg);
 
-        drawIconButton(g, GuiIcon.MOVE_UP, ex, ey, mx, my);
-        if (this.withPlay) {
-            drawIconButton(g, GuiIcon.PLAY, ex, ey + (BTN + BTN_VGAP), mx, my);
-            drawIconButton(g, GuiIcon.MOVE_DOWN, ex, ey + (BTN + BTN_VGAP) * 2, mx, my);
-        } else {
-            drawIconButton(g, GuiIcon.MOVE_DOWN, ex, ey + (BTN + BTN_VGAP), mx, my);
+        int[] tops = leftTops();
+        GuiIcon[] icons = this.withPlay
+                ? new GuiIcon[] {GuiIcon.MOVE_UP, GuiIcon.PLAY, GuiIcon.MOVE_DOWN}
+                : new GuiIcon[] {GuiIcon.MOVE_UP, GuiIcon.MOVE_DOWN};
+        for (int b = 0; b < tops.length; b++) {
+            drawIconButton(g, icons[b], ex, ey + tops[b], leftHeight(b), mx, my);
         }
 
         int textX = ex + BTN + 3;
@@ -248,12 +259,12 @@ final class TrackListWidget extends AbstractSpruceWidget {
         if (index == this.renamingIndex) {
             drawRenameField(g, font, textX, ey + 2, nameW);
         } else {
-            TextFit.draw(g, font, music.name(), Style.EMPTY.withFont(FONT_DESC), textX, ey + 3, nameW,
+            TextFit.draw(g, font, music.name(), Style.EMPTY.withFont(GuiStyle.font()), textX, ey + 3, nameW,
                     TEXT_SCALE, current ? GuiStyle.TEXT_ACCENT : GuiStyle.TEXT, false, mx, my);
         }
 
         Component dur = Component.literal(GuiStyle.formatDuration(music.duration()))
-                .withStyle(s -> s.withFont(FONT_DESC));
+                .withStyle(s -> s.withFont(GuiStyle.font()));
         g.pose().pushMatrix();
         g.pose().translate(textX, ey + this.entryH - 11);
         g.pose().scale(TEXT_SCALE, TEXT_SCALE);
@@ -262,7 +273,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
 
         int removeX = ex + ew - BTN;
         g.fill(removeX - 1, ey, ex + ew, ey + BTN + 1, bg);
-        drawIconButton(g, GuiIcon.REMOVE, removeX, ey, mx, my);
+        drawIconButton(g, GuiIcon.REMOVE, removeX, ey, BTN, mx, my);
     }
 
     private void drawRenameField(SpruceGuiGraphics g, Font font, int x, int y, int w) {
@@ -271,7 +282,7 @@ final class TrackListWidget extends AbstractSpruceWidget {
         drawBorder(g, x - 1, y - 1, w + 1, h + 1, GuiStyle.ACCENT);
         boolean cursorOn = (System.currentTimeMillis() / 500) % 2 == 0;
         String text = this.renameBuffer + (cursorOn ? "_" : " ");
-        Style style = Style.EMPTY.withFont(FONT_DESC);
+        Style style = Style.EMPTY.withFont(GuiStyle.font());
         int maxW = (int) ((w - 2) / TEXT_SCALE);
         String shown = font.plainSubstrByWidth(text, maxW, true);
         while (font.width(Component.literal(shown).withStyle(style)) > maxW && !shown.isEmpty()) {
@@ -284,10 +295,10 @@ final class TrackListWidget extends AbstractSpruceWidget {
         g.pose().popMatrix();
     }
 
-    private static void drawIconButton(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, int mx, int my) {
-        boolean hovered = mx >= bx && mx < bx + BTN && my >= by && my < by + BTN;
-        g.fill(bx, by, bx + BTN, by + BTN, hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG);
-        icon.draw(g, bx, by, BTN, BTN);
+    private static void drawIconButton(SpruceGuiGraphics g, GuiIcon icon, int bx, int by, int h, int mx, int my) {
+        boolean hovered = HoverTip.inside(mx, my, bx, by, BTN, h);
+        g.fill(bx, by, bx + BTN, by + h, hovered ? GuiStyle.BTN_HOVER : GuiStyle.BTN_BG);
+        icon.draw(g, bx, by, BTN, h);
     }
 
     private static void drawBorder(SpruceGuiGraphics g, int x, int y, int w, int h, int color) {

@@ -110,7 +110,7 @@ final class PlaylistBrowser {
 
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
-            TextFit.draw(g, Minecraft.getInstance().font, this.browser.path(), Style.EMPTY.withFont(GuiStyle.FONT),
+            TextFit.draw(g, Minecraft.getInstance().font, this.browser.path(), Style.EMPTY.withFont(GuiStyle.font()),
                     this.getX(), this.getY(), this.getWidth(), GuiStyle.TEXT_SCALE, GuiStyle.TEXT_DIM, false, mx, my);
         }
     }

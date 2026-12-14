@@ -111,7 +111,7 @@ final class SimpleListView extends AbstractSpruceWidget {
         boolean inList = mx >= x && mx < x + w && my >= y && my < y + h;
         this.bar.render(g);
         Font font = Minecraft.getInstance().font;
-        Style style = Style.EMPTY.withFont(GuiStyle.FONT);
+        Style style = Style.EMPTY.withFont(GuiStyle.font());
         int ew = entryWidth();
         g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
         for (int i = 0; i < list.size(); i++) {

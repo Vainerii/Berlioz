@@ -253,6 +253,10 @@ public final class PlaylistPlayer {
         return music != null ? music.duration() : 0f;
     }
 
+    public boolean isBroadcasting(String url) {
+        return playing && !paused && url.equals(currentUrl);
+    }
+
     private void startUrl(String url) {
         this.currentUrl = url;
         this.playing = true;

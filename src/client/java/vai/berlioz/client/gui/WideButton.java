@@ -6,13 +6,16 @@ import dev.lambdaurora.spruceui.widget.AbstractSpruceWidget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 
 final class WideButton extends AbstractSpruceWidget {
     private final Component label;
     private final GuiIcon icon;
     private final Runnable onClick;
     private boolean enabled = true;
+    private Component tooltip;
 
     WideButton(Position position, int w, int h, Component label, Runnable onClick) {
         this(position, w, h, label, null, onClick);
@@ -22,9 +25,17 @@ final class WideButton extends AbstractSpruceWidget {
         super(position);
         this.width = w;
         this.height = h;
-        this.label = label.copy().withStyle(s -> s.withFont(GuiStyle.FONT));
+        this.label = label.copy().withStyle(s -> s.withFont(GuiStyle.font()));
+        if (label.getContents() instanceof TranslatableContents tc && Language.getInstance().has(tc.getKey() + ".tip")) {
+            this.tooltip = Component.translatable(tc.getKey() + ".tip");
+        }
         this.icon = icon;
         this.onClick = onClick;
+    }
+
+    WideButton tooltip(Component tooltip) {
+        this.tooltip = tooltip;
+        return this;
     }
 
     WideButton enabled(boolean enabled) {
@@ -70,5 +81,9 @@ final class WideButton extends AbstractSpruceWidget {
         g.pose().scale(GuiStyle.TEXT_SCALE, GuiStyle.TEXT_SCALE);
         g.text(font, this.label, 0, 0, this.enabled ? 0xffffffff : GuiStyle.TEXT_DIM, true);
         g.pose().popMatrix();
+
+        if (this.tooltip != null && HoverTip.inside(mx, my, x, y, w, h)) {
+            HoverTip.show(g, this, "", this.tooltip, mx, my);
+        }
     }
 }

@@ -14,6 +14,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Util;
 import vai.berlioz.client.config.BerliozConfig;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
 
@@ -21,10 +22,10 @@ import java.util.function.DoubleConsumer;
 
 public class MusicPlayerWidget extends SpruceContainerWidget {
     private static final int COMPLETE_WIDTH = 170;
-    private static final int COMPLETE_HEIGHT = 32;
+    private static final int COMPLETE_HEIGHT = 30;
     private static final int MINIMAL_WIDTH = 120;
     private static final int MINIMAL_HEIGHT = 14;
-    private static final float TEXT_SCALE = 0.7f;
+    private static final float TEXT_SCALE = 1f;
     private static final int PADDING = 4;
     private static final int VOLUME_WIDTH = 5;
     private static final int MINIMAL_SLIDER_W = 40;
@@ -32,6 +33,8 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
     private static final int REFRESH_TICK_DELAY = 5;
 
     private static final int LINK_GAP = 2;
+    private static final int ROW_GAP = 3;
+    private static final int TIME_GAP = 3;
     private static final int ICON_BOX = 10;
 
     private final ScaledLabel nameLabel;
@@ -42,6 +45,8 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
     private final ScaledLabel elapsedLabel;
     private final ScaledLabel remainingLabel;
     private String lastTrackName = null;
+    private int timeRowWidth = 0;
+    private String timeRowPattern = null;
     private int tickCounter = REFRESH_TICK_DELAY;
 
     public static int widthFor(BerliozConfig.Style style) {
@@ -64,12 +69,13 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         Component defaultName = Component.translatable("berlioz.player.defaultName");
 
         int linkSize = ICON_BOX;
-        int iconY = PADDING + (textHeight - ICON_BOX) / 2;
+        int iconShift = -1;
+        int iconY = PADDING + iconShift;
         int nameX = PADDING + linkSize + LINK_GAP;
 
         if (style == BerliozConfig.Style.MINIMAL) {
             this.linkButton = new LinkButton(
-                    Position.of(this, PADDING, (height - linkSize) / 2), linkSize);
+                    Position.of(this, PADDING, (height - textHeight) / 2 + iconShift), linkSize);
             this.addChild(this.linkButton);
 
             int muteSize = ICON_BOX;
@@ -78,10 +84,11 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
             this.nameLabel = new ScaledLabel(
                     Position.of(this, nameX, (height - textHeight) / 2),
                     contentWidth, textHeight, TEXT_SCALE, SpruceTextAlignment.LEFT, defaultName);
+            this.nameLabel.marquee = true;
             this.addChild(this.nameLabel);
 
             this.muteButton = new MuteButton(
-                    Position.of(this, width - PADDING - muteSize, (height - muteSize) / 2), muteSize);
+                    Position.of(this, width - PADDING - muteSize, (height - textHeight) / 2 + iconShift), muteSize);
 
             int sliderH = 4;
             int sliderX = width - PADDING - muteSize - LINK_GAP - MINIMAL_SLIDER_W;
@@ -102,25 +109,26 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
                     Position.of(this, nameX, PADDING),
                     contentWidth - linkSize - LINK_GAP - muteSize - LINK_GAP, textHeight, TEXT_SCALE,
                     SpruceTextAlignment.LEFT, defaultName);
+            this.nameLabel.marquee = true;
             this.addChild(this.nameLabel);
 
             this.muteButton = new MuteButton(
                     Position.of(this, PADDING + contentWidth - muteSize, iconY), muteSize);
 
-            int progressY = PADDING + textHeight + 4;
-            int progressHeight = Math.max(2, height / 12);
-            this.progressBar = new ProgressBar(
-                    Position.of(this, PADDING, progressY), contentWidth, progressHeight);
-            this.addChild(this.progressBar);
-
-            int labelY = progressY + progressHeight + 4;
-            int halfW = contentWidth / 2;
+            int rowY = PADDING + ICON_BOX + ROW_GAP;
+            this.timeRowWidth = contentWidth;
             this.elapsedLabel = new ScaledLabel(
-                    Position.of(this, PADDING, labelY), halfW, textHeight, TEXT_SCALE,
+                    Position.of(this, PADDING, rowY), 0, textHeight, TEXT_SCALE,
                     SpruceTextAlignment.LEFT, Component.literal(formatTime(0)));
             this.remainingLabel = new ScaledLabel(
-                    Position.of(this, PADDING + halfW, labelY), halfW, textHeight, TEXT_SCALE,
+                    Position.of(this, PADDING, rowY), 0, textHeight, TEXT_SCALE,
                     SpruceTextAlignment.RIGHT, Component.literal("--:--"));
+
+            int progressHeight = 2;
+            this.progressBar = new ProgressBar(
+                    Position.of(this, PADDING, rowY + (textHeight - progressHeight) / 2), 0, progressHeight);
+            this.layoutTimeRow(0f);
+            this.addChild(this.progressBar);
             this.addChild(this.elapsedLabel);
             this.addChild(this.remainingLabel);
 
@@ -147,6 +155,7 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         ExternalMusicManager emm = ExternalMusicManager.getInstance();
         float elapsed = emm.getTime();
         float total = emm.getDuration();
+        if (this.progressBar != null) this.layoutTimeRow(total);
         if (this.elapsedLabel != null) {
             this.elapsedLabel.setText(Component.literal(formatTime((long) elapsed)));
         }
@@ -168,7 +177,32 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
     }
 
+    private void layoutTimeRow(float total) {
+        String pattern = total > 0 ? formatTime((long) total) : "0:00";
+        if (pattern.equals(this.timeRowPattern)) return;
+        this.timeRowPattern = pattern;
+        Font font = Minecraft.getInstance().font;
+        char widestDigit = '0';
+        for (char c = '0'; c <= '9'; c++) {
+            if (textWidth(font, String.valueOf(c)) > textWidth(font, String.valueOf(widestDigit))) widestDigit = c;
+        }
+        String mask = pattern.replaceAll("[0-9]", String.valueOf(widestDigit));
+        int elapsedW = textWidth(font, mask) + 1;
+        int remainingW = Math.max(textWidth(font, "-" + mask), textWidth(font, "--:--")) + 1;
+        this.elapsedLabel.setWidth(elapsedW);
+        this.remainingLabel.setWidth(remainingW);
+        this.remainingLabel.getPosition().setRelativeX(PADDING + this.timeRowWidth - remainingW);
+        this.progressBar.getPosition().setRelativeX(PADDING + elapsedW + TIME_GAP);
+        this.progressBar.setWidth(this.timeRowWidth - elapsedW - remainingW - TIME_GAP * 2);
+    }
+
+    private static int textWidth(Font font, String s) {
+        Component c = Component.literal(s).withStyle(st -> st.withFont(GuiStyle.font(TEXT_SCALE)));
+        return (int) Math.ceil(font.width(c) * TEXT_SCALE);
+    }
+
     private static String formatTime(long s) {
+        if (s >= 3600) return String.format("%dh%02d", s / 3600, (s / 60) % 60);
         return String.format("%d:%02d", s / 60, s % 60);
     }
 
@@ -204,6 +238,9 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             GuiIcon.LINK.draw(g, this.getX(), this.getY(), this.getWidth(), this.getHeight());
+            if (HoverTip.inside(mx, my, this.getX(), this.getY(), this.getWidth(), this.getHeight())) {
+                HoverTip.show(g, this, "", Component.translatable("berlioz.tip.link"), mx, my);
+            }
         }
     }
 
@@ -229,10 +266,15 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
     }
 
+    private static final long MARQUEE_HOLD_MS = 2000L;
+    private static final float MARQUEE_SPEED = 20f; // GUI pixels per second
+
     private static final class ScaledLabel extends AbstractSpruceWidget {
         private final float scale;
         private final SpruceTextAlignment alignment;
         private Component text;
+        boolean marquee = false;
+        private long marqueeStart = Util.getMillis();
 
         ScaledLabel(Position position, int w, int h, float scale,
                     SpruceTextAlignment alignment, Component text) {
@@ -245,13 +287,45 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
 
         void setText(Component text) {
-            this.text = text.copy().withStyle(style -> style.withFont(GuiStyle.FONT));
+            if (this.text == null || !this.text.getString().equals(text.getString())) {
+                this.marqueeStart = Util.getMillis();
+            }
+            this.text = text.copy().withStyle(style -> style.withFont(GuiStyle.font(this.scale)));
+        }
+
+        void setWidth(int w) {
+            this.width = w;
+        }
+
+        private float marqueeOffset(int overflow) {
+            long scrollMs = (long) (overflow * 1000f / MARQUEE_SPEED);
+            long t = (Util.getMillis() - this.marqueeStart) % (MARQUEE_HOLD_MS * 2 + scrollMs);
+            if (t < MARQUEE_HOLD_MS) return 0f;
+            if (t < MARQUEE_HOLD_MS + scrollMs) return (t - MARQUEE_HOLD_MS) * MARQUEE_SPEED / 1000f;
+            return overflow;
         }
 
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
-            Style style = Style.EMPTY.withFont(GuiStyle.FONT);
+            int fullW = (int) Math.ceil(font.width(this.text) * this.scale);
+            if (this.marquee && fullW > this.getWidth()) {
+                int x = this.getX();
+                int y = this.getY();
+                float offset = marqueeOffset(fullW - this.getWidth());
+                g.enableScissor(x, y - 1, x + this.getWidth(), y + this.getHeight() + 1);
+                g.pose().pushMatrix();
+                g.pose().translate(x - offset, y);
+                g.pose().scale(this.scale, this.scale);
+                g.text(font, this.text, 0, 0, 0xffffffff, true);
+                g.pose().popMatrix();
+                g.disableScissor();
+                if (HoverTip.inside(mx, my, x, y, this.getWidth(), this.getHeight())) {
+                    HoverTip.show(g, this, "", Component.literal(this.text.getString()), mx, my);
+                }
+                return;
+            }
+            Style style = Style.EMPTY.withFont(GuiStyle.font(this.scale));
             int maxW = (int) (this.getWidth() / this.scale);
             int textW = Math.min(font.width(this.text), maxW);
             int xOffset = switch (this.alignment) {
@@ -275,6 +349,8 @@ public class MusicPlayerWidget extends SpruceContainerWidget {
         }
 
         void setValue(double v) { this.value = Mth.clamp(v, 0.0, 1.0); }
+
+        void setWidth(int w) { this.width = Math.max(0, w); }
 
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {

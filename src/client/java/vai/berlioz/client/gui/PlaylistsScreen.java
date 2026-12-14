@@ -309,7 +309,7 @@ public class PlaylistsScreen extends SpruceScreen {
         @Override
         protected void extractWidgetRenderState(SpruceGuiGraphics g, int mx, int my, float d) {
             Font font = Minecraft.getInstance().font;
-            Style style = Style.EMPTY.withFont(GuiStyle.FONT);
+            Style style = Style.EMPTY.withFont(GuiStyle.font());
             String s = this.text.get().getString();
             int x = this.getX();
             if (this.centered) {

@@ -12,7 +12,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.FontDescription;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
 import vai.berlioz.client.music.loader.Playlist;
 
@@ -40,7 +39,6 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
     private static final float TEXT_SCALE = GuiStyle.TEXT_SCALE;
     private static final int SEEK_RAIL_H = 5;
 
-    private static final FontDescription FONT_DESC = GuiStyle.FONT;
 
 
     public enum PlaybackState { PLAYING, PAUSED, STOPPED }
@@ -128,8 +126,11 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
                 this.repeatMode == RepeatMode.ALL ? RepeatMode.OFF : RepeatMode.ALL);
         this.repeatOneBtn.onClick = () -> setRepeatMode(
                 this.repeatMode == RepeatMode.ONE ? RepeatMode.OFF : RepeatMode.ONE);
+        this.randomBtn.tooltip = Component.translatable("berlioz.tip.random");
         this.addChild(this.randomBtn);
+        this.repeatAllBtn.tooltip = Component.translatable("berlioz.tip.repeat");
         this.addChild(this.repeatAllBtn);
+        this.repeatOneBtn.tooltip = Component.translatable("berlioz.tip.repeatOne");
         this.addChild(this.repeatOneBtn);
 
         int row3Y = row2Y + BTN_SIZE + ROW_GAP * 2;
@@ -306,6 +307,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
 
     private static final class ToggleButton extends AbstractSpruceWidget {
         private final GuiIcon icon;
+        Component tooltip;
         boolean checked = false;
         Runnable onClick = () -> { };
 
@@ -339,11 +341,15 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             g.fill(x + w - 1, y, x + w, y + h, border);
 
             this.icon.draw(g, x, y, w, h);
+            if (this.tooltip != null && HoverTip.inside(mx, my, x, y, w, h)) {
+                HoverTip.show(g, this, "", this.tooltip, mx, my);
+            }
         }
     }
 
     private static final class SpinButton extends AbstractSpruceWidget {
         private final String label;
+        Component tooltip;
         Runnable onClick = () -> { };
 
         SpinButton(Position position, int w, int h, char label) {
@@ -381,6 +387,9 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             g.pose().scale(scale, scale);
             g.text(font, this.label, 0, 0, 0xffeeeeee, false);
             g.pose().popMatrix();
+            if (this.tooltip != null && HoverTip.inside(mx, my, x, y, w, h)) {
+                HoverTip.show(g, this, "", this.tooltip, mx, my);
+            }
         }
     }
 
@@ -391,7 +400,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
             super(position);
             this.width = w;
             this.height = (int) Math.ceil(Minecraft.getInstance().font.lineHeight * TEXT_SCALE);
-            this.text = text.copy().withStyle(s -> s.withFont(FONT_DESC));
+            this.text = text.copy().withStyle(s -> s.withFont(GuiStyle.font()));
         }
 
         @Override
@@ -440,7 +449,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
 
             String shownName = name.isEmpty()
                     ? Component.translatable("berlioz.player.defaultName").getString() : name;
-            TextFit.draw(g, font, shownName, Style.EMPTY.withFont(FONT_DESC), x, y, w,
+            TextFit.draw(g, font, shownName, Style.EMPTY.withFont(GuiStyle.font()), x, y, w,
                     TEXT_SCALE, GuiStyle.TEXT, false, mx, my);
 
             int railY = y + textH + 2;
@@ -463,7 +472,7 @@ public class MusicPlaylistWidget extends SpruceContainerWidget {
 
     private static void drawScaledText(SpruceGuiGraphics g, Font font, String text,
                                        int x, int y, boolean rightAlign) {
-        Component c = Component.literal(text).withStyle(s -> s.withFont(FONT_DESC));
+        Component c = Component.literal(text).withStyle(s -> s.withFont(GuiStyle.font()));
         int drawX = rightAlign ? x - (int) Math.ceil(font.width(c) * TEXT_SCALE) : x;
         g.pose().pushMatrix();
         g.pose().translate(drawX, y);

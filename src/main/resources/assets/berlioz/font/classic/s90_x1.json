@@ -1,0 +1,19 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "berlioz:classic.ttf",
+      "shift": [
+        0.0,
+        0.0
+      ],
+      "size": 11.0,
+      "oversample": 0.9,
+      "skip": []
+    },
+    {
+      "type": "reference",
+      "id": "minecraft:default"
+    }
+  ]
+}

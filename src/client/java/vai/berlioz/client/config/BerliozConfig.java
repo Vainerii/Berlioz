@@ -19,6 +19,22 @@ public class BerliozConfig {
 
     public enum ServerTrust { ASK, ALLOW, BLOCK }
 
+    public enum Typeface {
+        INTER("inter"), JERSEY("jersey"), MINECRAFT("minecraft"),
+        // Hidden in the settings, can still be set by hand in the config file
+        CARLITO("classic");
+
+        private final String id;
+
+        Typeface(String id) {
+            this.id = id;
+        }
+
+        public String id() {
+            return this.id;
+        }
+    }
+
     public static final ConfigClassHandler<BerliozConfig> HANDLER =
             ConfigClassHandler.createBuilder(BerliozConfig.class)
                     .id(Identifier.fromNamespaceAndPath("berlioz", "config"))
@@ -32,6 +48,10 @@ public class BerliozConfig {
         return HANDLER.instance();
     }
 
+    public Typeface typeface() {
+        return this.typeface != null ? this.typeface : Typeface.INTER;
+    }
+
     // General
     @SerialEntry public float volGlobal = 1.0f;
     @SerialEntry public float volAmbient = 0.3f;
@@ -40,6 +60,8 @@ public class BerliozConfig {
     // @SerialEntry public float volSound = 1.0f;
     @SerialEntry public boolean coverMcSounds = true;
     @SerialEntry public float fade = 2.5f;
+    @SerialEntry public Typeface typeface = Typeface.INTER;
+    @SerialEntry public boolean legacyIcons = false;
 
     // Player widget
     @SerialEntry public DisplayMode show = DisplayMode.CHAT;

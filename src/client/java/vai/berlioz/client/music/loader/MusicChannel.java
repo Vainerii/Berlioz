@@ -44,10 +44,13 @@ public final class MusicChannel {
     private volatile boolean trackFinishedPending = false;
     private float lastFinishedDuration = 0f;
     private volatile boolean trackErroredPending = false;
+    private volatile boolean trackStartedPending = false;
 
     public Runnable onTrackFinished = () -> { };
 
     public Runnable onTrackError = () -> { };
+
+    public Runnable onTrackStarted = () -> { };
 
     MusicChannel(String name) {
         this.name = name;
@@ -70,6 +73,10 @@ public final class MusicChannel {
         if (trackErroredPending) {
             trackErroredPending = false;
             handleTrackError();
+        }
+        if (trackStartedPending) {
+            trackStartedPending = false;
+            onTrackStarted.run();
         }
     }
 
@@ -124,6 +131,10 @@ public final class MusicChannel {
         currentPlayer = ExternalMusicManager.createPlayer(url, reportAndAdvance);
         currentPlayer.setOnFinished(() -> {
             if (gen == this.generation) this.trackFinishedPending = true;
+        });
+        trackStartedPending = false;
+        currentPlayer.setOnStarted(() -> {
+            if (gen == this.generation) this.trackStartedPending = true;
         });
         if (outgoingPlayer != null) {
             holdTicks = MusicChannel.ticks(fadeOut);

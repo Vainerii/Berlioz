@@ -20,7 +20,7 @@ class FontTextField extends SpruceTextFieldWidget {
     }
 
     private static Component styled(String s) {
-        return Component.literal(s).withStyle(style -> style.withFont(GuiStyle.FONT));
+        return Component.literal(s).withStyle(style -> style.withFont(GuiStyle.font(1f)));
     }
 
     @Override

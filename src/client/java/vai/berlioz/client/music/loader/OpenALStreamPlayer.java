@@ -48,6 +48,8 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
     private volatile boolean active = false;
     private volatile boolean paused = false;
     private volatile Runnable onFinished = () -> { };
+    private volatile Runnable onStarted = () -> { };
+    private boolean startReported = false;
 
     protected OpenALStreamPlayer(Consumer<String> onError) {
         this.onError = onError;
@@ -69,6 +71,7 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
         playbackStartSecs = startSec;
         processedSamples = 0;
         samplesInQueue = 0;
+        startReported = false;
 
         decodeThread = new Thread(() -> {
             try {
@@ -148,6 +151,10 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
             int queued = AL10.alGetSourcei(alSource, AL10.AL_BUFFERS_QUEUED);
             if (paused) { } else if (queued > 0) {
                 AL10.alSourcePlay(alSource);
+                if (!startReported) {
+                    startReported = true;
+                    onStarted.run();
+                }
             } else if (decodeFinished.get() && pcmQueue.isEmpty()) {
                 LOGGER.info("Playback finished.");
                 active = false;
@@ -203,6 +210,11 @@ public abstract class OpenALStreamPlayer implements MusicSourcePlayer {
     @Override
     public void setVolume(float volume) {
         this.volume = Math.max(0f, Math.min(1f, volume));
+    }
+
+    @Override
+    public void setOnStarted(Runnable onStarted) {
+        this.onStarted = (onStarted != null) ? onStarted : () -> { };
     }
 
     @Override

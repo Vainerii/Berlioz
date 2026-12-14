@@ -3,6 +3,7 @@ package vai.berlioz.client.gui;
 import dev.lambdaurora.spruceui.render.SpruceGuiGraphics;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
+import vai.berlioz.client.config.BerliozConfig;
 
 /** GUI icons, always drawn at their texture size so every pixel stays sharp. */
 enum GuiIcon {
@@ -26,14 +27,26 @@ enum GuiIcon {
     MOVE_DOWN("move_down", 7, 4),
     REMOVE("remove", 7, 7),
     TELEPORT("teleport", 9, 9),
-    EDIT("edit", 8, 8);
+    EDIT("edit", 8, 8),
+    HELP(Identifier.withDefaultNamespace("icon/chat_modified"), 9, 9);
 
     private final Identifier sprite;
+    private final Identifier legacySprite;
     private final int width;
     private final int height;
 
     GuiIcon(String name, int width, int height) {
-        this.sprite = Identifier.fromNamespaceAndPath("berlioz", "icon/" + name);
+        this(Identifier.fromNamespaceAndPath("berlioz", "icon/" + name),
+                Identifier.fromNamespaceAndPath("berlioz", "icon_legacy/" + name), width, height);
+    }
+
+    GuiIcon(Identifier sprite, int width, int height) {
+        this(sprite, null, width, height);
+    }
+
+    GuiIcon(Identifier sprite, Identifier legacySprite, int width, int height) {
+        this.sprite = sprite;
+        this.legacySprite = legacySprite;
         this.width = width;
         this.height = height;
     }
@@ -42,12 +55,22 @@ enum GuiIcon {
         return this.width;
     }
 
+    int height() {
+        return this.height;
+    }
+
     /** Draws the icon centered in the given box. */
     void draw(SpruceGuiGraphics g, int x, int y, int boxW, int boxH) {
         draw(g, x, y, boxW, boxH, 0xffffffff);
     }
 
     void draw(SpruceGuiGraphics g, int x, int y, int boxW, int boxH, int tint) {
+        if (this.legacySprite != null && BerliozConfig.get().legacyIcons) {
+            int size = Math.max(this.width, this.height);
+            g.blitSprite(RenderPipelines.GUI_TEXTURED, this.legacySprite,
+                    x + (boxW - size) / 2, y + (boxH - size) / 2, size, size, tint);
+            return;
+        }
         g.blitSprite(RenderPipelines.GUI_TEXTURED, this.sprite,
                 x + (boxW - this.width) / 2, y + (boxH - this.height) / 2, this.width, this.height, tint);
     }

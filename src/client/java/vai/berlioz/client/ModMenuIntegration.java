@@ -3,6 +3,7 @@ package vai.berlioz.client;
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
 import dev.isxander.yacl3.api.*;
+import dev.isxander.yacl3.api.controller.CyclingListControllerBuilder;
 import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
 import dev.isxander.yacl3.api.controller.FloatSliderControllerBuilder;
 import dev.isxander.yacl3.api.controller.TickBoxControllerBuilder;
@@ -29,6 +30,8 @@ public class ModMenuIntegration implements ModMenuApi {
     // private static final Component c_general_vol_sound = Component.translatable("berlioz.config.category.general.volume.sound");
     private static final Component c_general_cover = Component.translatable("berlioz.config.category.general.cover");
     private static final Component c_general_fade = Component.translatable("berlioz.config.category.general.fade");
+    private static final Component c_general_typeface = Component.translatable("berlioz.config.category.general.typeface");
+    private static final Component c_general_legacy_icons = Component.translatable("berlioz.config.category.general.legacyIcons");
 
     private static final Component c_player_name = Component.translatable("berlioz.config.category.player.name");
     private static final Component c_player_tooltip = Component.translatable("berlioz.config.category.player.tooltip");
@@ -78,6 +81,15 @@ public class ModMenuIntegration implements ModMenuApi {
                                 .range(0.0f, 10.0f).step(0.1f)
                                 .formatValue(v -> Component.literal(String.format("%.1f s", v))))
                         .build())
+                .option(Option.<BerliozConfig.Typeface>createBuilder()
+                        .name(c_general_typeface)
+                        .binding(def.typeface, cfg::typeface, v -> cfg.typeface = v)
+                        .controller(opt -> CyclingListControllerBuilder.create(opt)
+                                .values(BerliozConfig.Typeface.INTER, BerliozConfig.Typeface.JERSEY,
+                                        BerliozConfig.Typeface.MINECRAFT)
+                                .formatValue(ModMenuIntegration::typefaceLabel))
+                        .build())
+                .option(toggle(c_general_legacy_icons, def.legacyIcons, () -> cfg.legacyIcons, v -> cfg.legacyIcons = v))
                 .build();
 
         ConfigCategory player = ConfigCategory.createBuilder()
@@ -173,6 +185,10 @@ public class ModMenuIntegration implements ModMenuApi {
             case COMPLETE -> c_player_style_complete;
             case MINIMAL -> c_player_style_minimal;
         };
+    }
+
+    private static Component typefaceLabel(BerliozConfig.Typeface typeface) {
+        return Component.translatable("berlioz.config.category.general.typeface." + typeface.id());
     }
 
     private static void reloadBinaries() {

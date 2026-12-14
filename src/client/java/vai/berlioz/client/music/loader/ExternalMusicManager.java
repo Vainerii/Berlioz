@@ -23,9 +23,12 @@ public class ExternalMusicManager {
 
     public Runnable onTrackError = () -> { };
 
+    public Runnable onTrackStarted = () -> { };
+
     private ExternalMusicManager() {
         music.onTrackFinished = () -> onTrackFinished.run();
         music.onTrackError = () -> onTrackError.run();
+        music.onTrackStarted = () -> onTrackStarted.run();
     }
 
     public static ExternalMusicManager getInstance() {

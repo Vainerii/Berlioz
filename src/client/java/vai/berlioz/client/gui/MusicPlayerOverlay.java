@@ -10,6 +10,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 import vai.berlioz.client.config.BerliozConfig;
 import vai.berlioz.client.music.loader.ExternalMusicManager;
@@ -23,6 +24,7 @@ public final class MusicPlayerOverlay {
 
     private MusicPlayerWidget widget;
     private BerliozConfig.Style builtStyle;
+    private FontDescription builtFont;
     private int lastX = Integer.MIN_VALUE;
     private int lastY = Integer.MIN_VALUE;
 
@@ -106,9 +108,12 @@ public final class MusicPlayerOverlay {
             case BOTTOM_RIGHT -> screenH - h - MARGIN;
         };
 
-        if (this.widget == null || this.builtStyle != cfg.style || x != this.lastX || y != this.lastY) {
+        FontDescription font = GuiStyle.font();
+        if (this.widget == null || this.builtStyle != cfg.style || !font.equals(this.builtFont)
+                || x != this.lastX || y != this.lastY) {
             this.widget = new MusicPlayerWidget(Position.of(x, y), cfg.style);
             this.builtStyle = cfg.style;
+            this.builtFont = font;
             this.lastX = x;
             this.lastY = y;
         }

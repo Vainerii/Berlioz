@@ -33,6 +33,8 @@ public final class BerliozClientNetwork {
 
     private static volatile boolean playlistPermission = false;
     private static volatile boolean ambientPermission = false;
+    // Old servers do not know PLAYBACK_STARTED
+    private static volatile boolean serverKnowsPlaybackStarted = false;
 
     private static volatile List<AmbientZoneData> ambientZones = List.of();
     private static volatile List<AmbientZoneRef> zonesHere = List.of();
@@ -69,6 +71,7 @@ public final class BerliozClientNetwork {
         ClientPlayConnectionEvents.JOIN.register((_, _, _) -> {
             playlistPermission = false;
             ambientPermission = false;
+            serverKnowsPlaybackStarted = false;
             ServerTrustManager.resetSession();
             if (ClientPlayNetworking.canSend(BerliozPayload.TYPE)) {
                 LOGGER.info("Berlioz_Server detected, performing handshake");
@@ -89,6 +92,8 @@ public final class BerliozClientNetwork {
         registerReceiver(MessageType.PERMISSION, (_, body) -> {
             playlistPermission = body.length > 0 && body[0] != 0;
             ambientPermission = body.length > 1 && body[1] != 0;
+            int features = body.length > 2 ? body[2] : 0;
+            serverKnowsPlaybackStarted = (features & MessageType.FEATURE_PLAYBACK_STARTED) != 0;
             LOGGER.info("Server permissions: playlist={}, ambient={}",
                     playlistPermission, ambientPermission);
         });
@@ -166,6 +171,7 @@ public final class BerliozClientNetwork {
         player.onStopped = () -> broadcastStop(player.getFade());
         player.onSeek = seconds -> broadcastSeek(seconds, player.getFade());
         player.onListenerTrackEnded = BerliozClientNetwork::askNext;
+        ExternalMusicManager.getInstance().onTrackStarted = BerliozClientNetwork::reportPlaybackStarted;
         player.onUpcoming = urls -> {
             int radius = player.getRadius();
             for (String u : urls) {
@@ -207,6 +213,21 @@ public final class BerliozClientNetwork {
             return;
         }
         send(MessageType.BROADCAST_START, baos.toByteArray());
+    }
+
+    private static void reportPlaybackStarted() {
+        ExternalMusicManager mgr = ExternalMusicManager.getInstance();
+        String url = mgr.getTrackUrl();
+        if (!serverKnowsPlaybackStarted) return;
+        if (mgr.currentBus() != MusicChannel.Bus.DJ || !PlaylistPlayer.get().isBroadcasting(url)) return;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(baos)) {
+            out.writeUTF(url);
+            out.writeFloat(mgr.getTime());
+        } catch (IOException e) {
+            return;
+        }
+        send(MessageType.PLAYBACK_STARTED, baos.toByteArray());
     }
 
     public static void broadcastPause() {

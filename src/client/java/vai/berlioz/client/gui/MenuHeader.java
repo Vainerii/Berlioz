@@ -19,7 +19,7 @@ final class MenuHeader extends AbstractSpruceWidget {
 
     MenuHeader(Position position, Component name, BerliozMenu.Opener onOpen) {
         super(position);
-        this.name = name.copy().withStyle(s -> s.withFont(GuiStyle.FONT));
+        this.name = name.copy().withStyle(s -> s.withFont(GuiStyle.font()));
         this.onOpen = onOpen;
         int textW = (int) Math.ceil(Minecraft.getInstance().font.width(this.name) * GuiStyle.TEXT_SCALE);
         this.width = PAD + BerliozMenu.BUTTON_SIZE + GAP + textW + PAD + 2;
